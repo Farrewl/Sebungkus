@@ -1,6 +1,7 @@
 import { lazy, Suspense, useCallback, useState } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
-import { useStore, sessionStats, ticketActive } from './store'
+import { useStore, sessionStats, ticketActive, logoutOrganizer } from './store'
+import ProfileMenu from './components/ProfileMenu'
 import { useLocation } from './hooks/useLocation'
 import { supabaseConfigured } from './lib/supabase'
 import SebungkusBrandMark from './components/vectors/SebungkusBrandMark'
@@ -19,7 +20,9 @@ function MainApp() {
   const { loc, asking, error: locError, ask } = useLocation()
   const [sheet, setSheet] = useState(null) // { sessionId }
   const [ticket, setTicket] = useState(null)
+  const [orgInit, setOrgInit] = useState(null)
   const [orgOpen, setOrgOpen] = useState(false)
+  const openOrganizer = (opts) => { setOrgInit(opts || null); setOrgOpen(true) }
   const [scanning, setScanning] = useState(false)
 
   const activeTickets = tickets.filter(ticketActive)
@@ -51,20 +54,21 @@ function MainApp() {
                   Offline
                 </span>
               )}
-              {organizer.isLoggedIn && (
+              {organizer.isLoggedIn ? (
+                <ProfileMenu
+                  name={organizer.name}
+                  onOpen={openOrganizer}
+                  onScan={() => setScanning(true)}
+                  onLogout={logoutOrganizer}
+                />
+              ) : (
                 <button
-                  onClick={() => setOrgOpen(true)}
-                  className="text-[10px] font-bold text-pandan border border-pandan/30 bg-pandan/10 px-2 py-1 rounded-md"
+                  onClick={() => openOrganizer()}
+                  className="min-h-[44px] px-4 rounded-xl text-xs font-bold text-ink border border-border bg-card active:scale-95"
                 >
-                  Organizer
+                  Login
                 </button>
               )}
-              <button
-                onClick={() => setOrgOpen(true)}
-                className="min-h-[44px] px-3 rounded-xl text-[11px] font-bold text-stone border border-border bg-card active:scale-95"
-              >
-                Mode Penyelenggara
-              </button>
             </div>
           </div>
         </header>
@@ -172,10 +176,9 @@ function MainApp() {
           <OrganizerModal
             open={orgOpen}
             onClose={() => setOrgOpen(false)}
-            onScan={() => {
-              setOrgOpen(false)
-              setScanning(true)
-            }}
+            onScan={() => { setOrgOpen(false); setScanning(true) }}
+            initialTab={orgInit?.tab}
+            initialCreate={orgInit?.create}
           />
         </Suspense>
 

@@ -24,7 +24,7 @@ Sebelum itu, jalankan `supabase/schema.sql` di SQL Editor project Supabase-mu. L
 - Peta dan daftar lokasi jamah, diurutkan dari yang terdekat (GPS hanya di perangkat).
 - Klaim tanpa login; satu porsi per perangkat per sesi.
 - Kupon QR bertanda tangan HMAC, tetap bisa dibuka saat offline.
-- Mode Penyelenggara: daftar/masuk email, buat jadwal, pindai kupon, walk-in, rilis no-show, rekap CSV/JSON/WhatsApp.
+- Login: Google atau email/password, buat jadwal, pindai kupon, walk-in, rilis no-show, rekap CSV/JSON/WhatsApp.
 - Stok tersinkron langsung lewat Supabase Realtime.
 - RLS ketat: publik hanya baca, semua perubahan stok lewat RPC `SECURITY DEFINER`.
 

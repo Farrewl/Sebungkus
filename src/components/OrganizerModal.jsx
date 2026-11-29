@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState, useCallback } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { X, ScanLine, Plus } from 'lucide-react'
 import {
@@ -10,12 +10,14 @@ import {
   claimWalkIn,
   organizerSignIn,
   organizerSignUp,
+  organizerSignInWithGoogle,
   releaseNoShow,
   logoutOrganizer,
   recapSession,
 } from '../store'
 import { RollNumber } from './RollNumber'
 import EmptyPlateIllustration from './vectors/EmptyPlateIllustration'
+import Turnstile, { TURNSTILE_KEY } from './Turnstile'
 
 const NEXT_STATUS = { scheduled: 'confirmed_h1', confirmed_h1: 'live', live: 'closed' }
 const NEXT_LABEL = { scheduled: 'Konfirmasi H-1', confirmed_h1: 'Mulai Live', live: 'Tutup Sesi' }
@@ -58,17 +60,28 @@ function AuthForm() {
   const [password, setPassword] = useState('')
   const [err, setErr] = useState(null)
   const [busy, setBusy] = useState(false)
+  const [captchaToken, setCaptchaToken] = useState(null)
+
+  const onToken = useCallback((token) => setCaptchaToken(token), [])
 
   const submit = async (e) => {
     e.preventDefault()
     setErr(null)
     setBusy(true)
     const res = mode === 'in'
-      ? await organizerSignIn(email.trim(), password)
-      : await organizerSignUp(email.trim(), password, name.trim())
+      ? await organizerSignIn(email.trim(), password, captchaToken)
+      : await organizerSignUp(email.trim(), password, name.trim(), captchaToken)
     setBusy(false)
     if (!res.ok) setErr(res.message)
     else if (res.message) setErr(res.message)
+  }
+
+  const googleLogin = async () => {
+    setErr(null)
+    setBusy(true)
+    const res = await organizerSignInWithGoogle(captchaToken)
+    setBusy(false)
+    if (!res.ok) setErr(res.message)
   }
 
   return (
@@ -84,6 +97,23 @@ function AuthForm() {
           </button>
         ))}
       </div>
+      <button type="button" onClick={googleLogin} disabled={busy}
+        className="w-full min-h-[48px] rounded-xl border border-border bg-card text-sm font-bold text-ink flex items-center justify-center gap-2 active:scale-[0.97] disabled:opacity-60">
+        <svg width="18" height="18" viewBox="0 0 48 48" aria-hidden="true">
+          <path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z" />
+          <path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z" />
+          <path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z" />
+          <path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z" />
+        </svg>
+        Lanjutkan dengan Google
+      </button>
+
+      <div className="flex items-center gap-2 my-4">
+        <span className="h-px flex-1 bg-border" />
+        <span className="text-[10px] font-bold text-stone uppercase tracking-wider">atau email</span>
+        <span className="h-px flex-1 bg-border" />
+      </div>
+
       {mode === 'up' && (
         <>
           <label className="block text-xs font-bold text-stone mb-1.5">Nama komunitas / masjid</label>
@@ -100,8 +130,9 @@ function AuthForm() {
       <input value={password} onChange={(e) => setPassword(e.target.value)} required type="password" minLength={6}
         placeholder="Minimal 6 karakter"
         className="w-full min-h-[48px] rounded-xl border border-border bg-card px-4 text-sm mb-3 outline-none focus:border-kunyit" />
+      <Turnstile onToken={onToken} />
       {err && <p className="text-xs text-kunyit mb-3">{err}</p>}
-      <button disabled={busy}
+      <button disabled={busy || (Boolean(TURNSTILE_KEY) && !captchaToken)}
         className="w-full min-h-[48px] rounded-xl bg-kunyit text-white font-bold active:scale-[0.97] disabled:opacity-60">
         {busy ? 'Memproses...' : mode === 'in' ? 'Masuk' : 'Daftar Penyelenggara'}
       </button>
@@ -265,10 +296,10 @@ function RecapCard({ session }) {
   )
 }
 
-function Dashboard({ onScan }) {
+function Dashboard({ onScan, initialTab, initialCreate }) {
   const { sessions, organizer } = useStore()
-  const [tab, setTab] = useState('jadwal')
-  const [creating, setCreating] = useState(false)
+  const [tab, setTab] = useState(initialTab || 'jadwal')
+  const [creating, setCreating] = useState(Boolean(initialCreate))
 
   const open = sessions.filter((s) => s.status !== 'closed')
   const closed = sessions.filter((s) => s.status === 'closed')
@@ -419,7 +450,7 @@ function Dashboard({ onScan }) {
   )
 }
 
-export default function OrganizerModal({ open, onClose, onScan }) {
+export default function OrganizerModal({ open, onClose, onScan, initialTab, initialCreate }) {
   const { organizer } = useStore()
   return (
     <AnimatePresence>
@@ -443,7 +474,7 @@ export default function OrganizerModal({ open, onClose, onScan }) {
               <div className="sticky top-0 z-10 bg-card pt-3 pb-3 px-5 border-b border-border/60">
                 <div className="w-10 h-1.5 rounded-full bg-border mx-auto mb-3" />
                 <div className="flex items-center justify-between">
-                  <h2 className="text-base font-extrabold text-ink">Mode Penyelenggara</h2>
+                  <h2 className="text-base font-extrabold text-ink">{organizer.isLoggedIn ? 'Penyelenggara' : 'Login'}</h2>
                   <button
                     onClick={onClose}
                     aria-label="Tutup"
@@ -453,7 +484,7 @@ export default function OrganizerModal({ open, onClose, onScan }) {
                   </button>
                 </div>
               </div>
-              {organizer.isLoggedIn ? <Dashboard onScan={onScan} /> : <AuthForm />}
+              {organizer.isLoggedIn ? <Dashboard onScan={onScan} initialTab={initialTab} initialCreate={initialCreate} /> : <AuthForm />}
             </motion.div>
           </div>
         </div>

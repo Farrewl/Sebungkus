@@ -38,10 +38,17 @@ npm run dev
 Buka http://localhost:5173.
 
 ## 3. Daftarkan Penyelenggara
-1. Klik **Mode Penyelenggara** -> tab **Daftar**.
+1. Buka **Login** (di header) -> tab **Daftar**. Untuk akun baru gunakan Google via OAuth atau form email.
 2. Isi nama, email, dan password.
 3. Kalau project memakai konfirmasi email, cek inbox lalu masuk.
 4. Profil di tabel `organizers` dibuat otomatis oleh trigger `handle_new_organizer`.
+
+### (Opsional) Login via Google
+1. Buka **Authentication -> Providers** di Supabase, aktifkan **Google**, masukkan Client ID + Client Secret dari **Google Cloud Console**.
+2. Di Google Cloud Console -> **OAuth consent screen**, tambahkan domain Vercel sebagai domain terpercaya.
+3. Di **Credentials -> OAuth 2.0 Client IDs**, tambahkan redirect URI: `https://<project>.supabase.co/auth/v1/callback` dan `https://<domain-vercel>/`.
+4. Supabase **Authentication -> URL Configuration**, tambahkan `https://<domain-vercel>/**` ke **Redirect URLs**.
+5. Untuk captcha: isi `VITE_TURNSTILE_SITE_KEY` di Vercel, aktifkan **Turnstile** di **Authentication -> Protection** Supabase, lalu simpan site key + secret-nya.
 
 ## 4. Deploy ke Vercel
 1. Push repo ke GitHub.
@@ -53,6 +60,7 @@ Buka http://localhost:5173.
 4. **Environment Variables**:
    - `VITE_SUPABASE_URL`
    - `VITE_SUPABASE_ANON_KEY`
+   - `VITE_TURNSTILE_SITE_KEY` (opsional, isi jika mau centang captcha di login/daftar)
 5. **Deploy**. `vercel.json` sudah mengarahkan semua rute ke `index.html`, jadi refresh tidak 404.
 
 ## 5. Pasang di Ponsel

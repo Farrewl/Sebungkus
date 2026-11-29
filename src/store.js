@@ -126,10 +126,13 @@ export function useStore() {
         .on('postgres_changes', { event: '*', schema: 'public', table: 'meal_sessions' }, () => refresh())
         .subscribe()
     }
-    return () => { unsub(); authSub.subscription.unsubscribe() }
     const onVis = () => { if (document.visibilityState === 'visible') refresh() }
     document.addEventListener('visibilitychange', onVis)
-    return () => { unsub(); authSub.subscription.unsubscribe(); document.removeEventListener('visibilitychange', onVis) }
+    return () => {
+      unsub()
+      authSub.subscription.unsubscribe()
+      document.removeEventListener('visibilitychange', onVis)
+    }
   }, [])
   return { ...state, spots: deriveSpots(state.sessions) }
 }
@@ -262,20 +265,36 @@ export async function releaseNoShow(sessionId) {
   return { ok: true, released: data }
 }
 
-export async function organizerSignIn(email, password) {
-  const { error } = await supabase.auth.signInWithPassword({ email, password })
-  if (error) return { ok: false, message: 'Email atau password salah.' }
+export async function organizerSignIn(email, password, captchaToken) {
+  const { error } = await supabase.auth.signInWithPassword({
+    email,
+    password,
+    options: captchaToken ? { captchaToken } : undefined,
+  })
+  if (error) return { ok: false, message: error.message || 'Email atau password salah.' }
   return { ok: true }
 }
 
-export async function organizerSignUp(email, password, name) {
+export async function organizerSignUp(email, password, name, captchaToken) {
   const { error } = await supabase.auth.signUp({
     email, password,
-    options: { data: { name } },
+    options: { data: { name }, ...(captchaToken ? { captchaToken } : {}) },
   })
   if (error) return { ok: false, message: error.message }
   const { data } = await supabase.auth.getSession()
   if (!data.session) return { ok: true, message: 'Cek email untuk konfirmasi.' }
+  return { ok: true }
+}
+
+export async function organizerSignInWithGoogle(captchaToken) {
+  const { error } = await supabase.auth.signInWithOAuth({
+    provider: 'google',
+    options: {
+      redirectTo: window.location.origin,
+      ...(captchaToken ? { captchaToken } : {}),
+    },
+  })
+  if (error) return { ok: false, message: error.message }
   return { ok: true }
 }
 

@@ -49,7 +49,7 @@ grep -rnP '(\p{Emoji_Presentation}|\p{Extended_Pictographic})' src supabase docs
 | Gejala | Penyebab umum | Perbaikan |
 |---|---|---|
 | Layar kosong | Env Supabase belum diisi | Cek `VITE_SUPABASE_URL` di `.env` atau Vercel |
-| `row-level security` saat buat sesi | Belum login atau baris `organizers` tidak ada | Masuk lewat Mode Penyelenggara |
+| `row-level security` saat buat sesi | Belum login atau baris `organizers` tidak ada | Masuk lewat Login |
 | Kupon gagal di-redeem | HMAC secret berubah setelah kupon dibuat | Pastikan secret tetap sama |
 | Peta abu-abu | Wadah berubah ukuran | `map.invalidateSize()` sudah dipanggil pada resize |
 | Refresh 404 di Vercel | `vercel.json` hilang | Pastikan rewrite ke `/index.html` ada |
