@@ -10,10 +10,10 @@ function load() {
     const raw = localStorage.getItem(KEY)
     if (raw) {
       const saved = { ...EMPTY, ...JSON.parse(raw), online: false }
-      saved.tickets = (saved.tickets || []).map((t) => ({
-        ...t,
-        expired: Boolean(t.redeemed || (t.expiresAt && Date.now() / 1000 > t.expiresAt)),
-      }))
+      // Kupon yang sudah ditukar/kedaluwarsa dibuang permanen dari perangkat.
+      saved.tickets = (saved.tickets || []).filter(
+        (t) => !t.redeemed && !t.expired && (!t.expiresAt || Date.now() / 1000 < t.expiresAt),
+      )
       return saved
     }
   } catch {}
@@ -64,14 +64,35 @@ function fromRow(r) {
 
 export async function refresh() {
   const { data, error } = await supabase.from('meal_sessions').select('*').order('created_at', { ascending: false }).limit(100)
-  if (!error) {
-    state = { ...state, sessions: data.map(fromRow), online: true }
-    save()
-  } else if (state.online) {
-    state = { ...state, online: false }
-    emit()
+  if (error) {
+    if (state.online) { state = { ...state, online: false }; emit() }
+    return state
   }
+  state = { ...state, sessions: data.map(fromRow), online: true }
+  await syncTickets()
+  save()
   return state
+}
+
+// Tandai kupon yang sudah di-scan, kedaluwarsa, atau sesinya tutup, lalu buang dari cache.
+async function syncTickets() {
+  if (!state.tickets.length) return
+  const hash = await deviceHash()
+  const { data, error } = await supabase.rpc('device_tickets', { p_device_token_hash: hash })
+  if (error || !Array.isArray(data)) return
+
+  const byCode = new Map(data.map((r) => [r.code, r]))
+  const kept = []
+  for (const t of state.tickets) {
+    const row = byCode.get(t.code)
+    const dead =
+      !row ||
+      row.status !== 'active' ||
+      (row.status === 'active' && row.session_status === 'closed') ||
+      Date.now() / 1000 >= Number(row.expires_at)
+    if (!dead) kept.push(t)
+  }
+  if (kept.length !== state.tickets.length) state = { ...state, tickets: kept }
 }
 
 export function deriveSpots(sessions) {
@@ -106,6 +127,9 @@ export function useStore() {
         .subscribe()
     }
     return () => { unsub(); authSub.subscription.unsubscribe() }
+    const onVis = () => { if (document.visibilityState === 'visible') refresh() }
+    document.addEventListener('visibilitychange', onVis)
+    return () => { unsub(); authSub.subscription.unsubscribe(); document.removeEventListener('visibilitychange', onVis) }
   }, [])
   return { ...state, spots: deriveSpots(state.sessions) }
 }
@@ -127,7 +151,14 @@ async function syncOrganizer(session) {
 export function getSession(id) { return state.sessions.find((s) => s.id === id) }
 
 export function ticketActive(t) {
-  return Boolean(t && !t.redeemed && !t.expired && (!t.expiresAt || Date.now() / 1000 < t.expiresAt))
+  if (!t || t.redeemed || t.expired) return false
+  if (t.expiresAt && Date.now() / 1000 > t.expiresAt) return false
+  const s = state.sessions.find((x) => x.id === t.sessionId)
+  if (!s) return true // sesi belum dimuat; serahkan ke syncTickets
+  if (s.status === 'closed') return false
+  // Sesi lewat 6 jam dari jadwal = hangus walau organizer lupa menutup.
+  const end = new Date(`${s.date}T${s.time}:00+07:00`).getTime() + 6 * 60 * 60 * 1000
+  return Date.now() <= end
 }
 export function sessionStats(s) {
   const remainingQR = s.qrRemaining ?? Math.max(0, s.qrQuota - s.qrClaimed)

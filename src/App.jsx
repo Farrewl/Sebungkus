@@ -1,4 +1,4 @@
-import { lazy, Suspense, useState } from 'react'
+import { lazy, Suspense, useCallback, useState } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { useStore, sessionStats, ticketActive } from './store'
 import { useLocation } from './hooks/useLocation'
@@ -27,7 +27,8 @@ function MainApp() {
   const totalRemaining = liveSessions.reduce((a, s) => a + sessionStats(s).remaining, 0)
   const myTicket = activeTickets[0]
 
-  const openSpot = (sessionId) => setSheet({ sessionId })
+  const openSpot = useCallback((sessionId) => setSheet({ sessionId }), [])
+  const openFromMap = useCallback((sessionId) => { if (sessionId) setSheet({ sessionId }) }, [])
 
   return (
     <div className="min-h-[100dvh] bg-alabaster flex justify-center">
@@ -109,7 +110,7 @@ function MainApp() {
         {/* Map */}
         <div className="mx-5 mt-4 rounded-2xl overflow-hidden border border-border shadow-sm isolate">
           <Suspense fallback={<div className="h-[300px] animate-pulse rounded-xl bg-stone/10" />}>
-            <MapView onSelectSpot={(sessionId) => sessionId && openSpot(sessionId)} />
+            <MapView loc={loc} onSelectSpot={openFromMap} />
           </Suspense>
         </div>
 
@@ -164,7 +165,7 @@ function MainApp() {
         </AnimatePresence>
 
         <AnimatePresence>
-          {ticket && <TicketModal ticket={ticket} onClose={() => setTicket(null)} />}
+          {ticket && ticketActive(ticket) && <TicketModal ticket={ticket} onClose={() => setTicket(null)} />}
         </AnimatePresence>
 
         <Suspense fallback={null}>

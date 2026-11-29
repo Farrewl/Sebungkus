@@ -4,16 +4,18 @@ import L from 'leaflet'
 import { useStore, sessionStats } from '../store'
 import { mapPinHtml } from './vectors/MapPinMarkerSvg'
 
-export default function MapView({ onSelectSpot }) {
+export default function MapView({ loc, onSelectSpot }) {
   const { sessions, spots } = useStore()
   const mapRef = useRef(null)
+  const groupRef = useRef(null)
+  const userRef = useRef(null)
   const [map, setMap] = useState(null)
 
   useEffect(() => {
     if (!mapRef.current) return
     const m = L.map(mapRef.current, {
-      center: [-6.914, 107.609],
-      zoom: 14,
+      center: loc ? [loc.lat, loc.lng] : [-6.914, 107.609],
+      zoom: loc ? 15 : 14,
       zoomControl: false,
       scrollWheelZoom: false,
     })
@@ -21,10 +23,10 @@ export default function MapView({ onSelectSpot }) {
       attribution: 'OpenStreetMap contributors',
       maxZoom: 19,
     }).addTo(m)
+    groupRef.current = L.layerGroup().addTo(m)
     setMap(m)
 
-    // Ubah ukuran container (resize jendela, drawer, suspens lazy load) wajib
-    // memberi tahu Leaflet supaya tile tidak abu-abu.
+    // Container berubah ukuran (resize, drawer, lazy load) wajib diberi tahu Leaflet.
     const invalidate = () => m.invalidateSize()
     window.addEventListener('resize', invalidate)
     const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(invalidate) : null
@@ -35,14 +37,33 @@ export default function MapView({ onSelectSpot }) {
       if (ro) ro.disconnect()
       m.remove()
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
+  // Titik pengguna + auto-center setiap GPS tersedia/berubah.
   useEffect(() => {
-    if (!map) return
-    map.eachLayer((layer) => {
-      if (layer instanceof L.TileLayer) return
-      map.removeLayer(layer)
-    })
+    if (!map || !loc) return
+    const latlng = [loc.lat, loc.lng]
+    if (userRef.current) {
+      userRef.current.setLatLng(latlng)
+    } else {
+      userRef.current = L.circleMarker(latlng, {
+        radius: 7,
+        color: '#FFFDF9',
+        weight: 3,
+        fillColor: '#D95D24',
+        fillOpacity: 1,
+      })
+        .addTo(map)
+        .bindPopup('Lokasi kamu')
+      L.circle(latlng, { radius: 120, color: '#D95D24', weight: 1, opacity: 0.35, fillOpacity: 0.08 }).addTo(map)
+    }
+    map.flyTo(latlng, 15, { duration: 1 })
+  }, [loc, map])
+
+  useEffect(() => {
+    if (!map || !groupRef.current) return
+    groupRef.current.clearLayers()
 
     spots.forEach((spot) => {
       const spotSessions = sessions.filter((x) => x.lat === spot.lat && x.lng === spot.lng)
@@ -52,7 +73,7 @@ export default function MapView({ onSelectSpot }) {
       const marker = L.marker([spot.lat, spot.lng], {
         icon: L.divIcon({ className: '', html: mapPinHtml(status, remaining), iconSize: [40, 52], iconAnchor: [20, 50] }),
       })
-      marker.addTo(map)
+      marker.addTo(groupRef.current)
       marker.on('click', () => {
         if (s) onSelectSpot(s.id)
         map.flyTo([spot.lat, spot.lng], 16, { duration: 1 })
@@ -62,7 +83,7 @@ export default function MapView({ onSelectSpot }) {
         { className: 'sb-popup', direction: 'top', offset: [0, -12] },
       )
     })
-  }, [sessions, map, onSelectSpot])
+  }, [sessions, spots, map, onSelectSpot])
 
   return <div id="sb-map" className="w-full h-[300px]" ref={mapRef} />
 }

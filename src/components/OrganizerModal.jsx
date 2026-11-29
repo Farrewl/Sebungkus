@@ -130,10 +130,21 @@ function CreateForm({ onDone }) {
     if (!navigator.geolocation) return setErr('GPS tidak didukung')
     setGettingLoc(true)
     navigator.geolocation.getCurrentPosition(
-      (pos) => {
-        setForm((f) => ({ ...f, lat: pos.coords.latitude, lng: pos.coords.longitude }))
+      async (pos) => {
+        const lat = pos.coords.latitude
+        const lng = pos.coords.longitude
+        setForm((f) => ({ ...f, lat, lng }))
         setGettingLoc(false)
         setErr(null)
+        try {
+          const res = await fetch(`https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${lat}&lon=${lng}&accept-language=id`)
+          if (res.ok) {
+            const data = await res.json()
+            if (data && data.display_name) {
+              setForm((f) => ({ ...f, address: data.display_name }))
+            }
+          }
+        } catch {}
       },
       (e) => { setErr('Gagal ambil GPS: ' + e.message); setGettingLoc(false) },
       { enableHighAccuracy: true }
@@ -175,6 +186,7 @@ function CreateForm({ onDone }) {
         </button>
         <span className="text-[10px] text-stone font-mono">{form.lat.toFixed(4)}, {form.lng.toFixed(4)}</span>
       </div>
+      <p className="text-[10px] text-stone/80 -mt-1 mb-3">GPS mengisi koordinat dan otomatis isi alamat via reverse geocode.</p>
       <div className="grid grid-cols-2 gap-2 mb-2">
         <input type="date" value={form.date} onChange={set('date')}
           className="min-h-[46px] rounded-xl border border-border bg-card px-3 text-sm outline-none focus:border-kunyit" />

@@ -400,6 +400,34 @@ revoke all on function public.release_expired_reservations(uuid) from public;
 grant execute on function public.release_expired_reservations(uuid) to authenticated;
 
 -- =====================================================================
+-- 7b. RPC: STATUS KUPON MILIK PERANGKAT INI (anon)
+--     Dipakai untuk menandai kupon hangus setelah di-scan atau sesi tutup.
+--     Hanya mengembalikan kupon milik device hash yang dikirim.
+-- =====================================================================
+create or replace function public.device_tickets(p_device_token_hash text)
+returns json
+language sql
+security definer
+set search_path = public
+as $$
+  select coalesce(
+    json_agg(json_build_object(
+      'code', r.ticket_code,
+      'status', r.status,
+      'expires_at', extract(epoch from r.expires_at)::bigint,
+      'session_status', ms.status
+    )),
+    '[]'::json
+  )
+  from public.reservations r
+  join public.meal_sessions ms on ms.id = r.session_id
+  where r.device_token_hash = nullif(trim(coalesce(p_device_token_hash,'')), '');
+$$;
+
+revoke all on function public.device_tickets(text) from public;
+grant execute on function public.device_tickets(text) to anon, authenticated;
+
+-- =====================================================================
 -- 8. REALTIME
 -- =====================================================================
 do $$ begin
