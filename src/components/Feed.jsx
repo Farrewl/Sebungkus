@@ -1,5 +1,6 @@
 import { motion } from 'framer-motion'
 import { useStore } from '../store'
+import { dist } from '../hooks/useLocation'
 import SpotCard from './SpotCard'
 import EmptyPlateIllustration from './vectors/EmptyPlateIllustration'
 
@@ -12,10 +13,11 @@ const cardVariants = {
   },
 }
 
-export default function Feed({ onTicket, onOpen }) {
+export default function Feed({ onTicket, onOpen, loc }) {
   const { sessions } = useStore()
   const list = sessions.filter((s) => s.status !== 'closed')
-  list.sort((a, b) => new Date(a.date + ' ' + a.time) - new Date(b.date + ' ' + b.time))
+  if (loc) list.sort((a, b) => dist(loc.lat, loc.lng, a.lat, a.lng) - dist(loc.lat, loc.lng, b.lat, b.lng))
+  else list.sort((a, b) => new Date(a.date + ' ' + a.time) - new Date(b.date + ' ' + b.time))
 
   return (
     <motion.div variants={cardVariants} initial="hidden" animate="visible" className="pt-1">
@@ -26,7 +28,7 @@ export default function Feed({ onTicket, onOpen }) {
         </div>
       ) : (
         list.map((s) => (
-          <SpotCard key={s.id} sessionId={s.id} onTicket={onTicket} onOpen={onOpen} />
+          <SpotCard key={s.id} sessionId={s.id} onTicket={onTicket} onOpen={onOpen} loc={loc} />
         ))
       )}
     </motion.div>

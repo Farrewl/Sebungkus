@@ -12,15 +12,16 @@ export default function Scanner({ onClose }) {
   const [result, setResult] = useState(null)
   const [errorMsg, setErrorMsg] = useState(null)
 
-  const doVerify = (code) => {
+  const doVerify = async (code) => {
     if (scanning.current) return
     scanning.current = true
     setErrorMsg(null)
-    const res = redeemTicket(code.trim().toUpperCase())
+    const payload = code.trim()
+    const res = await redeemTicket(payload)
     setResult(res)
     if (!res.ok) {
       scanning.current = false
-      setErrorMsg(res.message)
+      setErrorMsg(res.message || 'Kupon tidak valid')
       return
     }
     setTimeout(() => onClose(), 1700)

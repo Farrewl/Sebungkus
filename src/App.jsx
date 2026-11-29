@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { useStore, sessionStats } from './store'
+import { useLocation } from './hooks/useLocation'
 import SebungkusBrandMark from './components/vectors/SebungkusBrandMark'
 import { Ticket as TicketIcon } from 'lucide-react'
 import MapView from './components/MapView'
@@ -13,7 +14,8 @@ import Scanner from './components/Scanner'
 const fmtCount = (n) => n.toLocaleString('id-ID')
 
 export default function App() {
-  const { sessions, tickets, organizer } = useStore()
+  const { sessions, tickets, organizer, online } = useStore()
+  const { loc, asking, error: locError, ask } = useLocation()
   const [sheet, setSheet] = useState(null) // { spotId, sessionId }
   const [ticket, setTicket] = useState(null)
   const [orgOpen, setOrgOpen] = useState(false)
@@ -43,6 +45,11 @@ export default function App() {
               </p>
             </div>
             <div className="flex items-center gap-1">
+              {!online && (
+                <span className="text-[10px] font-bold text-ochre border border-ochre/30 bg-ochre/10 px-2 py-1 rounded-md" title="Mode offline: data dari perangkat">
+                  Offline
+                </span>
+              )}
               {organizer.isLoggedIn && (
                 <button
                   onClick={() => setOrgOpen(true)}
@@ -82,6 +89,23 @@ export default function App() {
           </div>
         </motion.div>
 
+        {!loc && (
+          <div className="mx-5 mt-3 bg-card border border-border rounded-2xl px-4 py-3">
+            <div className="text-sm font-extrabold text-ink">Aktifkan lokasi untuk urutkan terdekat</div>
+            <p className="text-[11px] text-stone mt-0.5 mb-2">
+              Lokasi hanya dipakai di perangkatmu, tidak dikirim ke server.
+            </p>
+            <button
+              onClick={ask}
+              disabled={asking}
+              className="min-h-[44px] px-4 rounded-xl bg-ink text-white text-xs font-bold active:scale-95 disabled:opacity-60"
+            >
+              {asking ? 'Meminta izin...' : 'Izinkan Lokasi'}
+            </button>
+            {locError && <p className="text-[11px] text-kunyit mt-2">Izin ditolak. Daftar diurutkan per jam.</p>}
+          </div>
+        )}
+
         {/* Map */}
         <div className="mx-5 mt-4 rounded-2xl overflow-hidden border border-border shadow-sm isolate">
           <MapView onSelectSpot={(spotId) => openSpot(spotId)} />
@@ -93,7 +117,7 @@ export default function App() {
             <h2 className="text-sm font-extrabold text-ink">Jamah terdekat</h2>
             <span className="text-[11px] text-stone">Diperbarui langsung</span>
           </div>
-          <Feed onTicket={setTicket} onOpen={(spotId, sessionId) => openSpot(spotId, sessionId)} />
+          <Feed loc={loc} onTicket={setTicket} onOpen={(spotId, sessionId) => openSpot(spotId, sessionId)} />
         </div>
 
         <div className="h-24" />

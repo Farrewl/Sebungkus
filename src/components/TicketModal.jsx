@@ -52,15 +52,22 @@ export default function TicketModal({ ticket, onClose }) {
                 {s ? s.title : 'Jamah Komunitas'}
               </h2>
               {s && (
-                <p className="text-xs opacity-90 mt-0.5">
-                  {s.time} · {s.address}
-                </p>
+                <div className="mt-0.5 flex items-center justify-between">
+                  <p className="text-xs opacity-90">{s.time} · {s.address}</p>
+                  <a
+                    href={`https://www.google.com/maps/search/?api=1&query=${s.lat},${s.lng}`}
+                    target="_blank" rel="noreferrer"
+                    className="text-[10px] font-bold underline bg-white/20 px-2 py-0.5 rounded ml-2 flex-shrink-0"
+                  >
+                    Petunjuk Arah
+                  </a>
+                </div>
               )}
             </div>
 
             <div className="px-5 py-6 flex flex-col items-center">
               <div className="relative bg-card rounded-xl border border-border p-4 shadow-inner">
-                <QRCodeSVG value={ticket.code} size={196} level="M" fgColor="#1C1917" bgColor="#FFFDF9" />
+                <QRCodeSVG value={ticket.payload || ticket.code} size={196} level="M" fgColor="#1C1917" bgColor="#FFFDF9" />
               </div>
               <div className="mt-4 flex items-center gap-2">
                 <span className="text-xs text-stone">Kode kupon</span>

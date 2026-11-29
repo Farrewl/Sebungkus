@@ -3,10 +3,12 @@ import { motion, AnimatePresence } from 'framer-motion'
 import { LoaderCircle } from 'lucide-react'
 import { useStore, getSession, sessionStats, claimTicket } from '../store'
 import { RollNumber } from './RollNumber'
+import { dist } from '../hooks/useLocation'
 import MealParcelIllustration from './vectors/MealParcelIllustration'
 
 const STATUS = {
   scheduled: { label: 'Jadwal', color: 'bg-stone text-white' },
+  awaiting_d1: { label: 'Konfirmasi H-1', color: 'bg-ochre text-white' },
   confirmed: { label: 'Konfirmasi', color: 'bg-kunyit text-white' },
   live: { label: 'Sedia', color: 'bg-pandan text-white' },
   closed: { label: 'Tutup', color: 'bg-stone text-white' },
@@ -21,7 +23,7 @@ const CARD_VARIANTS = {
   },
 }
 
-export default function SpotCard({ sessionId, onTicket, onOpen }) {
+export default function SpotCard({ sessionId, onTicket, onOpen, loc }) {
   const store = useStore()
   const s = getSession(sessionId)
   const [msg, setMsg] = useState(null)
@@ -35,17 +37,15 @@ export default function SpotCard({ sessionId, onTicket, onOpen }) {
     (t) => t.sessionId === s.id && !t.redeemed && !t.expired,
   )
 
-  const handleClaim = () => {
+  const handleClaim = async () => {
     if (claiming) return
     if (activeTicket) return onTicket(activeTicket)
     setMsg(null)
     setClaiming(true)
-    setTimeout(() => {
-      const res = claimTicket(s.id)
-      setClaiming(false)
-      if (res.ok) onTicket(res.ticket)
-      else setMsg(res.reason === 'habis' ? 'Kupon untuk sesi ini sudah habis.' : 'Sesi belum dibuka untuk pemesanan.')
-    }, 420)
+    const res = await claimTicket(s.id)
+    setClaiming(false)
+    if (res.ok) onTicket(res.ticket)
+    else setMsg(res.reason || 'Gagal mengambil kupon. Coba lagi.')
   }
 
   return (
@@ -71,6 +71,11 @@ export default function SpotCard({ sessionId, onTicket, onOpen }) {
             <p className="text-sm text-ink/70 mb-3 leading-relaxed">{s.food}</p>
             <div className="flex items-center gap-3 mb-2 text-sm">
               <span className="text-ink/60">{s.time}</span>
+              {loc && Number.isFinite(dist(loc.lat, loc.lng, s.lat, s.lng)) && (
+                <span className="text-ink/50 text-xs">
+                  {dist(loc.lat, loc.lng, s.lat, s.lng).toFixed(1)} km
+                </span>
+              )}
               <span className={`text-lg font-bold ${low ? 'text-ochre' : 'text-pandan'}`}>
                 <RollNumber value={remaining} /> <span className="text-xs">porsi</span>
               </span>

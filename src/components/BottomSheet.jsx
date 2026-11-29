@@ -9,6 +9,7 @@ const statusLabel = {
   confirmed: 'Konfirmasi',
   live: 'Sedia',
   closed: 'Tutup',
+  awaiting_d1: 'Konfirmasi H-1',
 }
 
 export default function BottomSheet({ data, onClose, onTicket }) {
@@ -25,9 +26,9 @@ export default function BottomSheet({ data, onClose, onTicket }) {
   const low = pctTotal <= 20 && focus.status === 'live'
   const canClaim = remaining > 0 && (focus.status === 'live' || focus.status === 'confirmed')
 
-  const handleClaim = () => {
+  const handleClaim = async () => {
     if (activeTicket) return onTicket(activeTicket)
-    const res = claimTicket(focus.id)
+    const res = await claimTicket(focus.id)
     if (res.ok) onTicket(res.ticket)
   }
 

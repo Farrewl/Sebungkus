@@ -3,6 +3,7 @@ import { motion, AnimatePresence } from 'framer-motion'
 import { X, ScanLine, Plus } from 'lucide-react'
 import {
   useStore,
+  undoWalkIn,
   sessionStats,
   createSession,
   setSessionStatus,
@@ -15,15 +16,16 @@ import {
 import { RollNumber } from './RollNumber'
 import EmptyPlateIllustration from './vectors/EmptyPlateIllustration'
 
-const NEXT_STATUS = { scheduled: 'confirmed', confirmed: 'live', live: 'closed' }
-const NEXT_LABEL = { scheduled: 'Konfirmasi', confirmed: 'Mulai Live', live: 'Tutup Sesi' }
+const NEXT_STATUS = { scheduled: 'awaiting_d1', awaiting_d1: 'confirmed', confirmed: 'live', live: 'closed' }
+const NEXT_LABEL = { scheduled: 'Kirim H-1', awaiting_d1: 'Konfirmasi Final', confirmed: 'Mulai Live', live: 'Tutup Sesi' }
 const STATUS_STYLE = {
+  awaiting_d1: 'bg-ochre/10 text-ochre border-ochre/25',
   scheduled: 'bg-stone/10 text-stone border-stone/20',
   confirmed: 'bg-kunyit/10 text-kunyit border-kunyit/25',
   live: 'bg-pandan/10 text-pandan border-pandan/25',
   closed: 'bg-stone/10 text-stone border-stone/20',
 }
-const STATUS_TEXT = { scheduled: 'Terjadwal', confirmed: 'Dikonfirmasi', live: 'Live', closed: 'Selesai' }
+const STATUS_TEXT = { scheduled: 'Terjadwal', awaiting_d1: 'Menunggu H-1', confirmed: 'Dikonfirmasi', live: 'Live', closed: 'Selesai' }
 
 function exportRecap(recap, format) {
   const s = recap.session
@@ -53,9 +55,10 @@ function AuthForm() {
   const [name, setName] = useState('')
   const [pin, setPin] = useState('')
   const [err, setErr] = useState(null)
-  const submit = (e) => {
+  const submit = async (e) => {
     e.preventDefault()
-    const res = loginOrganizer(name.trim() || 'Penyelenggara', pin)
+    setErr(null)
+    const res = await loginOrganizer(name.trim() || 'Penyelenggara', pin)
     if (!res.ok) setErr(res.message)
   }
   return (
@@ -103,14 +106,15 @@ function CreateForm({ onDone }) {
   const set = (k) => (e) =>
     setForm({ ...form, [k]: e.target.type === 'checkbox' ? e.target.checked : e.target.value })
 
-  const submit = (e) => {
+  const submit = async (e) => {
     e.preventDefault()
     const total = Number(form.totalPortions)
     const qr = Number(form.qrQuota)
     if (!form.title.trim() || !form.food.trim()) return setErr('Judul dan menu wajib diisi.')
     if (!total || total < 1) return setErr('Total porsi minimal 1.')
     if (!qr || qr < 0 || qr > total) return setErr('Kuota QR harus 0 sampai total porsi.')
-    createSession({
+    setErr(null)
+    await createSession({
       ...form,
       totalPortions: total,
       qrQuota: qr,
@@ -186,7 +190,7 @@ function RecapCard({ session }) {
           </div>
         ))}
       </div>
-      <div className="flex gap-2">
+      <div className="flex gap-2 mb-2">
         <button onClick={() => exportRecap(recap, 'csv')}
           className="flex-1 min-h-[44px] rounded-xl border border-border text-xs font-bold text-ink active:scale-95">
           Ekspor CSV
@@ -196,6 +200,21 @@ function RecapCard({ session }) {
           Ekspor JSON
         </button>
       </div>
+      <button
+        onClick={() => {
+          const txt = `Rekap Sesi Sebungkus: ${session.title}
+` +
+            `Lokasi: ${session.address}
+` +
+            `Porsi terlayani: ${recap.served}/${recap.totalPortions} (${recap.qrRedeemed} QR + ${recap.walkinServed} Walk-in)
+` +
+            `Sisa tidak diambil: ${recap.unclaimed}`
+          window.open(`https://wa.me/?text=${encodeURIComponent(txt)}`, '_blank')
+        }}
+        className="w-full min-h-[44px] rounded-xl bg-pandan/10 border border-pandan/30 text-pandan text-xs font-bold active:scale-95 flex items-center justify-center gap-1"
+      >
+        Bagikan Laporan WhatsApp
+      </button>
     </motion.div>
   )
 }
@@ -277,13 +296,22 @@ function Dashboard({ onScan }) {
                 <div className="flex gap-2">
                   {(s.status === 'live' || s.status === 'confirmed') && (
                     <>
-                      <button
-                        onClick={() => claimWalkIn(s.id)}
-                        disabled={remaining <= 0}
-                        className="flex-1 min-h-[46px] rounded-xl bg-pandan text-white text-xs font-bold active:scale-95 disabled:bg-stone/30"
-                      >
-                        +1 Walk-in
-                      </button>
+                      <div className="flex-1 flex gap-1">
+                        <button
+                          onClick={async () => await claimWalkIn(s.id)}
+                          disabled={remaining <= 0}
+                          className="flex-1 min-h-[46px] rounded-xl bg-pandan text-white text-xs font-bold active:scale-95 disabled:bg-stone/30"
+                        >
+                          +1 Walk-in
+                        </button>
+                        <button
+                          onClick={async () => await undoWalkIn(s.id)}
+                          title="Batal 1 Walk-in"
+                          className="min-h-[46px] px-2 rounded-xl border border-stone/30 text-stone text-xs font-bold active:scale-95"
+                        >
+                          -1
+                        </button>
+                      </div>
                       <button
                         onClick={onScan}
                         className="flex-1 min-h-[46px] rounded-xl border border-pandan text-pandan text-xs font-bold active:scale-95"
@@ -294,7 +322,7 @@ function Dashboard({ onScan }) {
                   )}
                   {NEXT_STATUS[s.status] && (
                     <button
-                      onClick={() => setSessionStatus(s.id, NEXT_STATUS[s.status])}
+                      onClick={async () => await setSessionStatus(s.id, NEXT_STATUS[s.status])}
                       className="min-h-[46px] px-3 rounded-xl bg-ink text-white text-xs font-bold active:scale-95"
                     >
                       {NEXT_LABEL[s.status]}
