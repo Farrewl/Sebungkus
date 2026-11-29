@@ -142,13 +142,14 @@ function CreateForm({ onDone }) {
 
   const submit = async (e) => {
     e.preventDefault()
-    const total = Number(form.totalPortions)
-    const qr = Number(form.qrQuota)
+    const total = Math.floor(Number(form.totalPortions))
+    const qr = Math.floor(Number(form.qrQuota))
     if (!form.title.trim() || !form.food.trim() || !form.venue.trim() || !form.address.trim()) {
       return setErr('Judul, menu, nama tempat, dan alamat wajib diisi.')
     }
-    if (!total || total < 1) return setErr('Total porsi minimal 1.')
-    if (!qr || qr < 0 || qr > total) return setErr('Kuota QR harus 0 sampai total porsi.')
+    if (!Number.isFinite(total) || total < 1) return setErr('Total porsi minimal 1.')
+    if (!Number.isFinite(qr) || qr < 0) return setErr('Kuota QR tidak boleh negatif.')
+    if (qr > total) return setErr('Kuota QR tidak boleh melebihi total porsi.')
     setErr(null)
     const res = await createSession(form)
     if (!res.ok) return setErr(res.message)

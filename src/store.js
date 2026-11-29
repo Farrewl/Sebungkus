@@ -120,12 +120,22 @@ export function sessionStats(s) {
 export async function createSession(data) {
   const { data: { user } } = await supabase.auth.getUser()
   if (!user) return { ok: false, message: 'Login penyelenggara diperlukan.' }
+
+  // walkin_quota dihitung di sini: form tidak membawa walkinQuota, Number(undefined) = NaN -> null.
+  const totalPortions = Math.floor(Number(data.totalPortions))
+  const qrQuota = Math.floor(Number(data.qrQuota))
+  if (!Number.isFinite(totalPortions) || totalPortions < 1)
+    return { ok: false, message: 'Total porsi minimal 1.' }
+  if (!Number.isFinite(qrQuota) || qrQuota < 0 || qrQuota > totalPortions)
+    return { ok: false, message: 'Kuota QR harus antara 0 dan total porsi.' }
+  const walkinQuota = Math.max(0, totalPortions - qrQuota)
+
   const { error } = await supabase.from('meal_sessions').insert({
     organizer_id: user.id,
     title: data.title, menu: data.food, venue: data.venue, address: data.address,
     lat: Number(data.lat), lng: Number(data.lng), date: data.date, time: data.time,
-    qr_quota: Number(data.qrQuota), qr_remaining: Number(data.qrQuota),
-    walkin_quota: Number(data.walkinQuota), walkin_remaining: Number(data.walkinQuota),
+    qr_quota: qrQuota, qr_remaining: qrQuota,
+    walkin_quota: walkinQuota, walkin_remaining: walkinQuota,
   })
   if (error) return { ok: false, message: error.message }
   await refresh()
