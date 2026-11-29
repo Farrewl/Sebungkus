@@ -1,0 +1,382 @@
+import { useState } from 'react'
+import { motion, AnimatePresence } from 'framer-motion'
+import { X, ScanLine, Plus } from 'lucide-react'
+import {
+  useStore,
+  sessionStats,
+  createSession,
+  setSessionStatus,
+  claimWalkIn,
+  loginOrganizer,
+  logoutOrganizer,
+  getSpot,
+  recapSession,
+} from '../store'
+import { RollNumber } from './RollNumber'
+import EmptyPlateIllustration from './vectors/EmptyPlateIllustration'
+
+const NEXT_STATUS = { scheduled: 'confirmed', confirmed: 'live', live: 'closed' }
+const NEXT_LABEL = { scheduled: 'Konfirmasi', confirmed: 'Mulai Live', live: 'Tutup Sesi' }
+const STATUS_STYLE = {
+  scheduled: 'bg-stone/10 text-stone border-stone/20',
+  confirmed: 'bg-kunyit/10 text-kunyit border-kunyit/25',
+  live: 'bg-pandan/10 text-pandan border-pandan/25',
+  closed: 'bg-stone/10 text-stone border-stone/20',
+}
+const STATUS_TEXT = { scheduled: 'Terjadwal', confirmed: 'Dikonfirmasi', live: 'Live', closed: 'Selesai' }
+
+function exportRecap(recap, format) {
+  const s = recap.session
+  let data, type, name
+  if (format === 'json') {
+    data = JSON.stringify(recap, null, 2)
+    type = 'application/json'
+    name = `rekap-${s.id}.json`
+  } else {
+    const rows = [
+      ['Sesi', 'Lokasi', 'Tanggal', 'Jam', 'Total Porsi', 'QR Dipesan', 'QR Ditukar', 'Walk-in', 'Tidak Diambil'],
+      [s.title, s.address, s.date, s.time, recap.totalPortions, recap.qrClaimed, recap.qrRedeemed, recap.walkinServed, recap.unclaimed],
+    ]
+    data = rows.map((r) => r.map((c) => `"${String(c).replace(/"/g, '""')}"`).join(',')).join('\n')
+    type = 'text/csv'
+    name = `rekap-${s.id}.csv`
+  }
+  const url = URL.createObjectURL(new Blob([data], { type }))
+  const a = document.createElement('a')
+  a.href = url
+  a.download = name
+  a.click()
+  URL.revokeObjectURL(url)
+}
+
+function AuthForm() {
+  const [name, setName] = useState('')
+  const [pin, setPin] = useState('')
+  const [err, setErr] = useState(null)
+  const submit = (e) => {
+    e.preventDefault()
+    const res = loginOrganizer(name.trim() || 'Penyelenggara', pin)
+    if (!res.ok) setErr(res.message)
+  }
+  return (
+    <form onSubmit={submit} className="px-5 py-6">
+      <p className="text-sm text-ink/70 mb-5 leading-relaxed">
+        Masuk untuk membuat jadwal, memindai kupon, dan menutup sesi jamah.
+      </p>
+      <label className="block text-xs font-bold text-stone mb-1.5">Nama penyelenggara</label>
+      <input
+        value={name}
+        onChange={(e) => setName(e.target.value)}
+        placeholder="Contoh: DKM Al-Falah"
+        className="w-full min-h-[48px] rounded-xl border border-border bg-card px-4 text-sm mb-4 outline-none focus:border-kunyit"
+      />
+      <label className="block text-xs font-bold text-stone mb-1.5">PIN organisator</label>
+      <input
+        value={pin}
+        onChange={(e) => setPin(e.target.value)}
+        inputMode="numeric"
+        placeholder="4 digit"
+        className="w-full min-h-[48px] rounded-xl border border-border bg-card px-4 text-sm mb-2 outline-none focus:border-kunyit tracking-widest"
+      />
+      <p className="text-[11px] text-stone mb-4">PIN demo untuk uji coba: 1234</p>
+      {err && <p className="text-xs text-kunyit mb-3">{err}</p>}
+      <button className="w-full min-h-[48px] rounded-xl bg-kunyit text-white font-bold active:scale-[0.97]">
+        Masuk / Daftar Penyelenggara
+      </button>
+    </form>
+  )
+}
+
+function CreateForm({ onDone }) {
+  const { spots } = useStore()
+  const [form, setForm] = useState({
+    title: '',
+    food: '',
+    spotId: spots[0].id,
+    date: new Date().toISOString().slice(0, 10),
+    time: '06:00',
+    totalPortions: 40,
+    qrQuota: 24,
+    recurring: false,
+  })
+  const [err, setErr] = useState(null)
+  const set = (k) => (e) =>
+    setForm({ ...form, [k]: e.target.type === 'checkbox' ? e.target.checked : e.target.value })
+
+  const submit = (e) => {
+    e.preventDefault()
+    const total = Number(form.totalPortions)
+    const qr = Number(form.qrQuota)
+    if (!form.title.trim() || !form.food.trim()) return setErr('Judul dan menu wajib diisi.')
+    if (!total || total < 1) return setErr('Total porsi minimal 1.')
+    if (!qr || qr < 0 || qr > total) return setErr('Kuota QR harus 0 sampai total porsi.')
+    createSession({
+      ...form,
+      totalPortions: total,
+      qrQuota: qr,
+      walkinQuota: total - qr,
+      recurring: form.recurring ? 'weekly' : null,
+    })
+    onDone()
+  }
+
+  return (
+    <form onSubmit={submit} className="bg-alabaster border border-border rounded-2xl p-4 mb-4">
+      <h4 className="text-sm font-extrabold text-ink mb-3">Jadwal jamah baru</h4>
+      <input value={form.title} onChange={set('title')} placeholder="Judul, mis. Jumat Berkah"
+        className="w-full min-h-[46px] rounded-xl border border-border bg-card px-3 text-sm mb-2 outline-none focus:border-kunyit" />
+      <input value={form.food} onChange={set('food')} placeholder="Menu, mis. Nasi padang · ayam goreng"
+        className="w-full min-h-[46px] rounded-xl border border-border bg-card px-3 text-sm mb-2 outline-none focus:border-kunyit" />
+      <select value={form.spotId} onChange={set('spotId')}
+        className="w-full min-h-[46px] rounded-xl border border-border bg-card px-3 text-sm mb-2 outline-none focus:border-kunyit">
+        {spots.map((sp) => (
+          <option key={sp.id} value={sp.id}>{sp.name}</option>
+        ))}
+      </select>
+      <div className="grid grid-cols-2 gap-2 mb-2">
+        <input type="date" value={form.date} onChange={set('date')}
+          className="min-h-[46px] rounded-xl border border-border bg-card px-3 text-sm outline-none focus:border-kunyit" />
+        <input type="time" value={form.time} onChange={set('time')}
+          className="min-h-[46px] rounded-xl border border-border bg-card px-3 text-sm outline-none focus:border-kunyit" />
+      </div>
+      <div className="grid grid-cols-2 gap-2 mb-2">
+        <label className="text-xs text-stone">
+          Total porsi
+          <input type="number" min="1" value={form.totalPortions} onChange={set('totalPortions')}
+            className="mt-1 w-full min-h-[46px] rounded-xl border border-border bg-card px-3 text-sm text-ink outline-none focus:border-kunyit" />
+        </label>
+        <label className="text-xs text-stone">
+          Kuota QR
+          <input type="number" min="0" value={form.qrQuota} onChange={set('qrQuota')}
+            className="mt-1 w-full min-h-[46px] rounded-xl border border-border bg-card px-3 text-sm text-ink outline-none focus:border-kunyit" />
+        </label>
+      </div>
+      <p className="text-[11px] text-stone mb-2">
+        Kuota walk-in otomatis: {Math.max(0, Number(form.totalPortions) - Number(form.qrQuota))} porsi
+      </p>
+      <label className="flex items-center gap-2 text-xs text-ink/70 mb-3">
+        <input type="checkbox" checked={form.recurring} onChange={set('recurring')} className="w-4 h-4 accent-[#D95D24]" />
+        Ulangi tiap minggu
+      </label>
+      {err && <p className="text-xs text-kunyit mb-2">{err}</p>}
+      <button className="w-full min-h-[48px] rounded-xl bg-kunyit text-white font-bold active:scale-[0.97]">
+        Simpan Jadwal
+      </button>
+    </form>
+  )
+}
+
+function RecapCard({ session }) {
+  const recap = recapSession(session.id)
+  return (
+    <motion.div layout initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }}
+      className="bg-card border border-border rounded-2xl p-4 mb-3">
+      <h4 className="text-sm font-extrabold text-ink">{session.title}</h4>
+      <p className="text-xs text-stone mb-3">{session.date} · {session.time} · {session.address}</p>
+      <div className="grid grid-cols-2 gap-2 mb-3">
+        {[
+          ['Total porsi', recap.totalPortions],
+          ['QR ditukar', recap.qrRedeemed],
+          ['Walk-in', recap.walkinServed],
+          ['Tidak diambil', recap.unclaimed],
+        ].map(([label, val]) => (
+          <div key={label} className="bg-alabaster border border-border rounded-xl px-3 py-2">
+            <div className="text-[11px] text-stone">{label}</div>
+            <div className="text-lg font-extrabold text-ink tabular-nums">{val}</div>
+          </div>
+        ))}
+      </div>
+      <div className="flex gap-2">
+        <button onClick={() => exportRecap(recap, 'csv')}
+          className="flex-1 min-h-[44px] rounded-xl border border-border text-xs font-bold text-ink active:scale-95">
+          Ekspor CSV
+        </button>
+        <button onClick={() => exportRecap(recap, 'json')}
+          className="flex-1 min-h-[44px] rounded-xl border border-border text-xs font-bold text-ink active:scale-95">
+          Ekspor JSON
+        </button>
+      </div>
+    </motion.div>
+  )
+}
+
+function Dashboard({ onScan }) {
+  const { sessions, organizer } = useStore()
+  const [tab, setTab] = useState('jadwal')
+  const [creating, setCreating] = useState(false)
+
+  const open = sessions.filter((s) => s.status !== 'closed')
+  const closed = sessions.filter((s) => s.status === 'closed')
+
+  return (
+    <div className="px-5 pb-8">
+      <div className="flex items-center justify-between mb-4">
+        <div>
+          <div className="text-xs text-stone">Masuk sebagai</div>
+          <div className="text-sm font-extrabold text-ink">{organizer.name}</div>
+        </div>
+        <button onClick={logoutOrganizer} className="text-xs font-bold text-stone underline underline-offset-2">
+          Keluar
+        </button>
+      </div>
+
+      <div className="flex gap-1 bg-alabaster border border-border rounded-xl p-1 mb-4">
+        {[
+          ['jadwal', 'Jadwal'],
+          ['scan', 'Scan QR'],
+          ['rekap', 'Rekap'],
+        ].map(([key, label]) => (
+          <button
+            key={key}
+            onClick={() => setTab(key)}
+            className={`flex-1 min-h-[40px] rounded-lg text-xs font-bold transition ${
+              tab === key ? 'bg-card text-ink shadow-sm border border-border' : 'text-stone'
+            }`}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+
+      {tab === 'jadwal' && (
+        <>
+          <button
+            onClick={() => setCreating(!creating)}
+            className="w-full min-h-[46px] rounded-xl border border-dashed border-kunyit/50 text-kunyit text-sm font-bold mb-3 active:scale-[0.98]"
+          >
+            {creating ? 'Batal' : (
+              <span className="flex items-center justify-center gap-1">
+                <Plus size={16} /> Buat Jadwal Bagi-Bagi
+              </span>
+            )}
+          </button>
+          {creating && <CreateForm onDone={() => setCreating(false)} />}
+
+          {open.map((s) => {
+            const { remaining, pctTotal } = sessionStats(s)
+            return (
+              <div key={s.id} className="bg-card border border-border rounded-2xl p-4 mb-3">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <h4 className="text-sm font-extrabold text-ink leading-snug">{s.title}</h4>
+                    <p className="text-xs text-stone">{s.date} · {s.time}</p>
+                    <p className="text-xs text-stone">{getSpot(s.spotId)?.name}</p>
+                  </div>
+                  <span className={`text-[10px] font-bold uppercase tracking-wider px-2 py-1 rounded border ${STATUS_STYLE[s.status]}`}>
+                    {STATUS_TEXT[s.status]}
+                  </span>
+                </div>
+
+                <div className="flex items-end gap-2 mt-3 mb-3">
+                  <span className={`text-2xl font-extrabold ${pctTotal <= 20 ? 'text-ochre' : 'text-pandan'}`}>
+                    <RollNumber value={remaining} />
+                  </span>
+                  <span className="text-xs text-stone mb-0.5">dari {s.totalPortions} porsi</span>
+                </div>
+
+                <div className="flex gap-2">
+                  {(s.status === 'live' || s.status === 'confirmed') && (
+                    <>
+                      <button
+                        onClick={() => claimWalkIn(s.id)}
+                        disabled={remaining <= 0}
+                        className="flex-1 min-h-[46px] rounded-xl bg-pandan text-white text-xs font-bold active:scale-95 disabled:bg-stone/30"
+                      >
+                        +1 Walk-in
+                      </button>
+                      <button
+                        onClick={onScan}
+                        className="flex-1 min-h-[46px] rounded-xl border border-pandan text-pandan text-xs font-bold active:scale-95"
+                      >
+                        Scan QR
+                      </button>
+                    </>
+                  )}
+                  {NEXT_STATUS[s.status] && (
+                    <button
+                      onClick={() => setSessionStatus(s.id, NEXT_STATUS[s.status])}
+                      className="min-h-[46px] px-3 rounded-xl bg-ink text-white text-xs font-bold active:scale-95"
+                    >
+                      {NEXT_LABEL[s.status]}
+                    </button>
+                  )}
+                </div>
+              </div>
+            )
+          })}
+        </>
+      )}
+
+      {tab === 'scan' && (
+        <div className="text-center py-10">
+          <ScanLine size={36} className="mx-auto mb-3 text-kunyit" />
+          <p className="text-sm text-ink/70 mb-5 max-w-[260px] mx-auto leading-relaxed">
+            Buka kamera untuk memverifikasi kupon warga. Setiap kupon hanya bisa ditukar sekali.
+          </p>
+          <button
+            onClick={onScan}
+            className="min-h-[48px] px-6 rounded-xl bg-kunyit text-white font-bold active:scale-[0.97]"
+          >
+            Buka Scanner
+          </button>
+        </div>
+      )}
+
+      {tab === 'rekap' && (
+        <>
+          {closed.length === 0 ? (
+            <div className="text-center py-8">
+              <EmptyPlateIllustration className="w-40 mx-auto mb-2" />
+              <p className="text-sm text-stone">Belum ada sesi yang ditutup.</p>
+            </div>
+          ) : (
+            closed.map((s) => <RecapCard key={s.id} session={s} />)
+          )}
+        </>
+      )}
+    </div>
+  )
+}
+
+export default function OrganizerModal({ open, onClose, onScan }) {
+  const { organizer } = useStore()
+  return (
+    <AnimatePresence>
+      {open && (
+        <div className="fixed inset-0 z-40 flex justify-center">
+          <motion.div
+            className="absolute inset-0 bg-ink/45"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            onClick={onClose}
+          />
+          <div className="absolute inset-0 flex justify-center pointer-events-none">
+            <motion.div
+              className="w-full max-w-[430px] mt-auto pointer-events-auto bg-card rounded-t-3xl max-h-[92vh] overflow-y-auto shadow-2xl"
+              initial={{ y: '100%' }}
+              animate={{ y: 0 }}
+              exit={{ y: '100%' }}
+              transition={{ type: 'spring', stiffness: 320, damping: 30 }}
+            >
+              <div className="sticky top-0 z-10 bg-card pt-3 pb-3 px-5 border-b border-border/60">
+                <div className="w-10 h-1.5 rounded-full bg-border mx-auto mb-3" />
+                <div className="flex items-center justify-between">
+                  <h2 className="text-base font-extrabold text-ink">Mode Penyelenggara</h2>
+                  <button
+                    onClick={onClose}
+                    aria-label="Tutup"
+                    className="w-10 h-10 -mr-2 rounded-full flex items-center justify-center text-stone hover:bg-alabaster"
+                  >
+                    <X size={20} />
+                  </button>
+                </div>
+              </div>
+              {organizer.isLoggedIn ? <Dashboard onScan={onScan} /> : <AuthForm />}
+            </motion.div>
+          </div>
+        </div>
+      )}
+    </AnimatePresence>
+  )
+}
