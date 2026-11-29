@@ -1,0 +1,13 @@
+{
+  "name": "Sebungkus — Jamah Gratis Komunitas",
+  "short_name": "Sebungkus",
+  "description": "Peta porsi makan gratis komunitas dengan stok langsung.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#FAF7F2",
+  "theme_color": "#D95D24",
+  "lang": "id",
+  "icons": [
+    { "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }
+  ]
+}

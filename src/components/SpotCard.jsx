@@ -8,8 +8,7 @@ import MealParcelIllustration from './vectors/MealParcelIllustration'
 
 const STATUS = {
   scheduled: { label: 'Jadwal', color: 'bg-stone text-white' },
-  awaiting_d1: { label: 'Konfirmasi H-1', color: 'bg-ochre text-white' },
-  confirmed: { label: 'Konfirmasi', color: 'bg-kunyit text-white' },
+  confirmed_h1: { label: 'Konfirmasi H-1', color: 'bg-kunyit text-white' },
   live: { label: 'Sedia', color: 'bg-pandan text-white' },
   closed: { label: 'Tutup', color: 'bg-stone text-white' },
 }
@@ -56,7 +55,7 @@ export default function SpotCard({ sessionId, onTicket, onOpen, loc }) {
       whileTap={{ scale: 0.99 }}
       className="bg-card border border-border rounded-2xl p-4 shadow-sm mb-3"
     >
-      <button className="w-full text-left" onClick={() => onOpen && onOpen(s.spotId, s.id)}>
+      <button className="w-full text-left" onClick={() => onOpen && onOpen(s.id)}>
         <div className="flex items-start gap-3">
           <div className="flex-shrink-0 w-12 h-12 rounded-xl bg-alabaster border border-border flex items-center justify-center overflow-hidden">
             <MealParcelIllustration compact className="w-full h-full" />
@@ -95,7 +94,7 @@ export default function SpotCard({ sessionId, onTicket, onOpen, loc }) {
       )}
       <button
         onClick={handleClaim}
-        disabled={claiming || remaining <= 0 || (s.status !== 'live' && s.status !== 'confirmed')}
+        disabled={claiming || remaining <= 0 || (s.status !== 'live' && s.status !== 'confirmed_h1')}
         className="w-full min-h-[48px] rounded-xl font-bold text-white bg-kunyit hover:bg-kunyit-deep disabled:bg-stone/30 disabled:text-white/50 shadow-md active:scale-[0.97] transition flex items-center justify-center"
       >
         <AnimatePresence mode="wait" initial={false}>

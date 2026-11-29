@@ -6,17 +6,16 @@ import MealParcelIllustration from './vectors/MealParcelIllustration'
 
 const statusLabel = {
   scheduled: 'Jadwal',
-  confirmed: 'Konfirmasi',
+  confirmed_h1: 'Konfirmasi H-1',
   live: 'Sedia',
   closed: 'Tutup',
-  awaiting_d1: 'Konfirmasi H-1',
 }
 
 export default function BottomSheet({ data, onClose, onTicket }) {
   const store = useStore()
-  const spot = getSpot(data.spotId)
-  const sessions = store.sessions.filter((s) => s.spotId === data.spotId && s.status !== 'closed')
-  const focus = data.sessionId ? getSession(data.sessionId) : sessions[0]
+  const focus = getSession(data.sessionId)
+  const spot = focus ? { name: focus.venue, address: focus.address, lat: focus.lat, lng: focus.lng } : null
+  const sessions = focus ? store.sessions.filter((s) => s.lat === focus.lat && s.lng === focus.lng && s.status !== 'closed') : []
 
   if (!spot || !focus) return null
   const { remaining, pctTotal, remainingQR, remainingWalkin } = sessionStats(focus)
@@ -24,7 +23,7 @@ export default function BottomSheet({ data, onClose, onTicket }) {
     (t) => t.sessionId === focus.id && !t.redeemed && !t.expired,
   )
   const low = pctTotal <= 20 && focus.status === 'live'
-  const canClaim = remaining > 0 && (focus.status === 'live' || focus.status === 'confirmed')
+  const canClaim = remaining > 0 && (focus.status === 'live' || focus.status === 'confirmed_h1')
 
   const handleClaim = async () => {
     if (activeTicket) return onTicket(activeTicket)

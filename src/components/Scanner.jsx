@@ -109,7 +109,7 @@ export default function Scanner({ onClose }) {
               <input
                 value={manual}
                 onChange={(e) => setManual(e.target.value)}
-                placeholder="SBG-XXXXXX"
+                placeholder="Tempel kode kupon (SBG-...)"
                 className="flex-1 min-h-[48px] rounded-xl bg-white/10 border border-white/20 text-white placeholder:text-white/40 px-4 font-mono tracking-widest uppercase"
               />
               <button

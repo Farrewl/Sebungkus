@@ -1,39 +1,61 @@
 # Sebungkus
 
-Peta jamah gratis komunitas dan pelacak stok porsi langsung (live) untuk acara seperti Jumat Berkah, dapur komunitas, dan gerakan relawan makanan.
+Aplikasi web mobile-first untuk pembagian porsi makan gratis komunitas, dengan peta lokasi, stok langsung, dan kupon QR.
 
-## Menjalankan
+Arsitektur: **100% serverless** — React + Vite (static) langsung ke Supabase (Postgres + Auth + Realtime). Tidak ada server Node terpisah.
 
+## Fitur
+- Peta & daftar lokasi jamah, urut terdekat (izin lokasi opsional, diproses di perangkat).
+- Klaim porsi tanpa login, 1 porsi per perangkat per sesi.
+- Kupon QR bertanda tangan HMAC, bisa disimpan offline (PWA).
+- Mode Penyelenggara: auth Supabase (email + password), buat jadwal, scan kupon, walk-in +1/-1, rilis no-show, rekap CSV/JSON/WhatsApp.
+- Stok realtime di semua perangkat lewat Supabase Realtime.
+- RLS: publik hanya boleh baca; semua perubahan stok lewat RPC `SECURITY DEFINER`.
+
+## 1. Siapkan Supabase
+1. Buat project baru di https://supabase.com (free tier).
+2. Buka **SQL Editor** -> **New query**.
+3. Buka file `supabase/schema.sql`, ganti dulu baris:
+   ```sql
+   select 'GANTI_DENGAN_STRING_RAHASIA_PANJANG_MU'
+   ```
+   dengan string acak panjang milikmu (contoh hasil `openssl rand -hex 32`).
+4. Paste seluruh isi file -> **Run**. Semua tabel, RLS, RPC, realtime, dan seed aman dijalankan ulang.
+5. Buka **Project Settings -> API**, catat:
+   - `Project URL`
+   - `anon public key`
+
+## 2. Jalankan Lokal
 ```bash
 npm install
-npm run dev      # http://localhost:5173
-npm run build    # build produksi ke dist/
-npm run preview  # cek hasil build
+cp .env.example .env
+# isi VITE_SUPABASE_URL dan VITE_SUPABASE_ANON_KEY
+npm run dev
 ```
+Buka http://localhost:5173
 
-## Alur Warga (tanpa login)
+Penyelenggara mendaftar lewat tombol **Mode Penyelenggara -> Daftar** (email + password). Kalau Supabase meminta konfirmasi email, cek inbox lalu login.
 
-1. Buka aplikasi. Anda langsung melihat peta Bandung dan daftar jamah terdekat. Tidak ada layar registrasi.
-2. Pilih kartu jamah atau pin di peta, lalu tekan **Ambil Kupon Makan**.
-3. Voucher QR bergaris perforasi muncul dengan status **Siap Ditunjukkan ke Panitia**. Kupon disimpan di perangkat (`localStorage`) dan kuota porsi langsung berkurang.
-4. Kupon yang masih aktif dapat dibuka lagi lewat tombol **Kupon saya aktif** di bagian bawah layar.
+## 3. Deploy Frontend ke Vercel
+1. Push repo ke GitHub.
+2. Vercel -> **Add New Project** -> import repo.
+3. Framework: **Vite**. Build Command: `npm run build`. Output: `dist`.
+4. **Environment Variables**:
+   - `VITE_SUPABASE_URL`
+   - `VITE_SUPABASE_ANON_KEY`
+5. Deploy. Buka domain Vercel, install ke home screen (PWA) lewat menu browser.
 
-Catatan: satu perangkat hanya dapat memegang satu kupon aktif per sesi (pencegahan pemesanan ganda).
+## 4. Catatan Keamanan
+- `anon key` aman dipublikasikan; dilindungi RLS + RPC.
+- Jangan pernah memakai `service_role key` di frontend.
+- Ganti string HMAC di `supabase/schema.sql` sebelum produksi dan jangan commit nilainya.
+- Kupon kedaluwarsa otomatis dirilis ke kuota walk-in (pg_cron, atau tombol **Rilis** di Mode Penyelenggara).
 
-## Alur Penyelenggara
-
-1. Tekan **Mode Penyelenggara** di header.
-2. Masuk dengan nama apa pun dan PIN demo **1234**.
-3. Tab **Jadwal**: buat jadwal baru (judul, menu, lokasi, tanggal, jam, total porsi, pembagian kuota QR vs walk-in), lalu jalankan status `Terjadwal -> Dikonfirmasi -> Live -> Selesai`. Tombol **+1 Walk-in** mencatat porsi tanpa ponsel.
-4. Tab **Scan QR**: buka kamera dan pindai kupon warga, atau masukkan kode manual (mis. `SBG-XXXXXX`) bila kamera tidak tersedia. Kupon sah langsung ditandai terpakai; kupon ganda ditolak.
-5. Tab **Rekap**: lihat sesi yang sudah ditutup (porsi QR ditukar, walk-in, tidak diambil) dan ekspor CSV/JSON.
-
-## Data
-
-Semua data disimpan di `localStorage` dengan kunci `sebungkus:v1` melalui lapisan `src/store.js`. Struktur data dibuat menyerupai tabel SQLite (sesi, spot, tiket, organisator) agar mudah dipindah ke API sungguhan. Hapus kunci tersebut di DevTools untuk mengembalikan data contoh.
-
-Data contoh: Masjid Raya Al-Falah (Live, stok rendah), Masjid Al-Lathif (H-0 terkonfirmasi), Dapur Komunitas Pasir Kaliki (H-1 terkonfirmasi), dan satu sesi selesai untuk melihat rekap.
-
-## Tumpukan
-
-Vite, React, Tailwind CSS, Framer Motion, Leaflet + OpenStreetMap, `qrcode.react`, `html5-qrcode`, `lucide-react` (ikon kontrol kecil). Ilustrasi dan pin peta adalah SVG buatan sendiri di `src/components/vectors/`.
+## Struktur
+```
+src/            React app (Vite)
+src/store.js    Supabase client state, RPC, realtime
+src/lib/supabase.js
+supabase/schema.sql
+public/         manifest + service worker + icon
+```

@@ -31,14 +31,8 @@ export default function MapView({ onSelectSpot }) {
       map.removeLayer(layer)
     })
 
-    const liveSpots = {}
-    sessions.forEach((s) => {
-      liveSpots[s.spotId] = liveSpots[s.spotId] || []
-      liveSpots[s.spotId].push(s)
-    })
-
     spots.forEach((spot) => {
-      const spotSessions = liveSpots[spot.id] || []
+      const spotSessions = sessions.filter((x) => x.lat === spot.lat && x.lng === spot.lng)
       const s = spotSessions.find((x) => x.status === 'live' || x.status === 'confirmed')
       const { remaining } = s ? sessionStats(s) : { remaining: 0 }
       const status = s ? s.status : 'closed'
@@ -47,7 +41,7 @@ export default function MapView({ onSelectSpot }) {
       })
       marker.addTo(map)
       marker.on('click', () => {
-        onSelectSpot(spot.id)
+        onSelectSpot(s ? s.id : null)
         map.flyTo([spot.lat, spot.lng], 16, { duration: 1 })
       })
       marker.bindPopup(

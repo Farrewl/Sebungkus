@@ -27,7 +27,7 @@ export default function App() {
   const totalRemaining = liveSessions.reduce((a, s) => a + sessionStats(s).remaining, 0)
   const myTicket = activeTickets[0]
 
-  const openSpot = (spotId, sessionId) => setSheet({ spotId, sessionId })
+  const openSpot = (sessionId) => setSheet({ sessionId })
 
   return (
     <div className="min-h-screen bg-alabaster flex justify-center">
@@ -108,7 +108,7 @@ export default function App() {
 
         {/* Map */}
         <div className="mx-5 mt-4 rounded-2xl overflow-hidden border border-border shadow-sm isolate">
-          <MapView onSelectSpot={(spotId) => openSpot(spotId)} />
+          <MapView onSelectSpot={(sessionId) => sessionId && openSpot(sessionId)} />
         </div>
 
         {/* List */}
@@ -117,7 +117,7 @@ export default function App() {
             <h2 className="text-sm font-extrabold text-ink">Jamah terdekat</h2>
             <span className="text-[11px] text-stone">Diperbarui langsung</span>
           </div>
-          <Feed loc={loc} onTicket={setTicket} onOpen={(spotId, sessionId) => openSpot(spotId, sessionId)} />
+          <Feed loc={loc} onTicket={setTicket} onOpen={(sessionId) => openSpot(sessionId)} />
         </div>
 
         <div className="h-24" />

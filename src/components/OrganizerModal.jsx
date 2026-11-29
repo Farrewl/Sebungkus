@@ -8,24 +8,24 @@ import {
   createSession,
   setSessionStatus,
   claimWalkIn,
-  loginOrganizer,
+  organizerSignIn,
+  organizerSignUp,
+  releaseNoShow,
   logoutOrganizer,
-  getSpot,
   recapSession,
 } from '../store'
 import { RollNumber } from './RollNumber'
 import EmptyPlateIllustration from './vectors/EmptyPlateIllustration'
 
-const NEXT_STATUS = { scheduled: 'awaiting_d1', awaiting_d1: 'confirmed', confirmed: 'live', live: 'closed' }
-const NEXT_LABEL = { scheduled: 'Kirim H-1', awaiting_d1: 'Konfirmasi Final', confirmed: 'Mulai Live', live: 'Tutup Sesi' }
+const NEXT_STATUS = { scheduled: 'confirmed_h1', confirmed_h1: 'live', live: 'closed' }
+const NEXT_LABEL = { scheduled: 'Konfirmasi H-1', confirmed_h1: 'Mulai Live', live: 'Tutup Sesi' }
 const STATUS_STYLE = {
-  awaiting_d1: 'bg-ochre/10 text-ochre border-ochre/25',
   scheduled: 'bg-stone/10 text-stone border-stone/20',
-  confirmed: 'bg-kunyit/10 text-kunyit border-kunyit/25',
+  confirmed_h1: 'bg-kunyit/10 text-kunyit border-kunyit/25',
   live: 'bg-pandan/10 text-pandan border-pandan/25',
   closed: 'bg-stone/10 text-stone border-stone/20',
 }
-const STATUS_TEXT = { scheduled: 'Terjadwal', awaiting_d1: 'Menunggu H-1', confirmed: 'Dikonfirmasi', live: 'Live', closed: 'Selesai' }
+const STATUS_TEXT = { scheduled: 'Terjadwal', confirmed_h1: 'Dikonfirmasi H-1', live: 'Live', closed: 'Selesai' }
 
 function exportRecap(recap, format) {
   const s = recap.session
@@ -52,91 +52,128 @@ function exportRecap(recap, format) {
 }
 
 function AuthForm() {
+  const [mode, setMode] = useState('in')
   const [name, setName] = useState('')
-  const [pin, setPin] = useState('')
+  const [email, setEmail] = useState('')
+  const [password, setPassword] = useState('')
   const [err, setErr] = useState(null)
+  const [busy, setBusy] = useState(false)
+
   const submit = async (e) => {
     e.preventDefault()
     setErr(null)
-    const res = await loginOrganizer(name.trim() || 'Penyelenggara', pin)
+    setBusy(true)
+    const res = mode === 'in'
+      ? await organizerSignIn(email.trim(), password)
+      : await organizerSignUp(email.trim(), password, name.trim())
+    setBusy(false)
     if (!res.ok) setErr(res.message)
+    else if (res.message) setErr(res.message)
   }
+
   return (
     <form onSubmit={submit} className="px-5 py-6">
-      <p className="text-sm text-ink/70 mb-5 leading-relaxed">
-        Masuk untuk membuat jadwal, memindai kupon, dan menutup sesi jamah.
+      <p className="text-sm text-ink/70 mb-4 leading-relaxed">
+        Masuk untuk membuat jadwal, memindai kupon, dan menutup sesi pembagian.
       </p>
-      <label className="block text-xs font-bold text-stone mb-1.5">Nama penyelenggara</label>
-      <input
-        value={name}
-        onChange={(e) => setName(e.target.value)}
-        placeholder="Contoh: DKM Al-Falah"
-        className="w-full min-h-[48px] rounded-xl border border-border bg-card px-4 text-sm mb-4 outline-none focus:border-kunyit"
-      />
-      <label className="block text-xs font-bold text-stone mb-1.5">PIN organisator</label>
-      <input
-        value={pin}
-        onChange={(e) => setPin(e.target.value)}
-        inputMode="numeric"
-        placeholder="4 digit"
-        className="w-full min-h-[48px] rounded-xl border border-border bg-card px-4 text-sm mb-2 outline-none focus:border-kunyit tracking-widest"
-      />
-      <p className="text-[11px] text-stone mb-4">PIN demo untuk uji coba: 1234</p>
+      <div className="flex gap-1 bg-alabaster border border-border rounded-xl p-1 mb-4">
+        {[['in', 'Masuk'], ['up', 'Daftar']].map(([k, label]) => (
+          <button type="button" key={k} onClick={() => { setMode(k); setErr(null) }}
+            className={`flex-1 min-h-[38px] rounded-lg text-xs font-bold transition ${mode === k ? 'bg-card text-ink shadow-sm border border-border' : 'text-stone'}`}>
+            {label}
+          </button>
+        ))}
+      </div>
+      {mode === 'up' && (
+        <>
+          <label className="block text-xs font-bold text-stone mb-1.5">Nama komunitas / masjid</label>
+          <input value={name} onChange={(e) => setName(e.target.value)} required
+            placeholder="Contoh: DKM Al-Falah"
+            className="w-full min-h-[48px] rounded-xl border border-border bg-card px-4 text-sm mb-3 outline-none focus:border-kunyit" />
+        </>
+      )}
+      <label className="block text-xs font-bold text-stone mb-1.5">Email</label>
+      <input value={email} onChange={(e) => setEmail(e.target.value)} required type="email"
+        placeholder="panitia@contoh.org"
+        className="w-full min-h-[48px] rounded-xl border border-border bg-card px-4 text-sm mb-3 outline-none focus:border-kunyit" />
+      <label className="block text-xs font-bold text-stone mb-1.5">Password</label>
+      <input value={password} onChange={(e) => setPassword(e.target.value)} required type="password" minLength={6}
+        placeholder="Minimal 6 karakter"
+        className="w-full min-h-[48px] rounded-xl border border-border bg-card px-4 text-sm mb-3 outline-none focus:border-kunyit" />
       {err && <p className="text-xs text-kunyit mb-3">{err}</p>}
-      <button className="w-full min-h-[48px] rounded-xl bg-kunyit text-white font-bold active:scale-[0.97]">
-        Masuk / Daftar Penyelenggara
+      <button disabled={busy}
+        className="w-full min-h-[48px] rounded-xl bg-kunyit text-white font-bold active:scale-[0.97] disabled:opacity-60">
+        {busy ? 'Memproses...' : mode === 'in' ? 'Masuk' : 'Daftar Penyelenggara'}
       </button>
     </form>
   )
 }
 
 function CreateForm({ onDone }) {
-  const { spots } = useStore()
   const [form, setForm] = useState({
     title: '',
     food: '',
-    spotId: spots[0].id,
+    venue: '',
+    address: '',
+    lat: -6.9175,
+    lng: 107.6191,
     date: new Date().toISOString().slice(0, 10),
     time: '06:00',
     totalPortions: 40,
     qrQuota: 24,
-    recurring: false,
   })
+  const [gettingLoc, setGettingLoc] = useState(false)
   const [err, setErr] = useState(null)
-  const set = (k) => (e) =>
-    setForm({ ...form, [k]: e.target.type === 'checkbox' ? e.target.checked : e.target.value })
+  const set = (k) => (e) => setForm({ ...form, [k]: e.target.value })
+
+  const getGps = () => {
+    if (!navigator.geolocation) return setErr('GPS tidak didukung')
+    setGettingLoc(true)
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        setForm((f) => ({ ...f, lat: pos.coords.latitude, lng: pos.coords.longitude }))
+        setGettingLoc(false)
+        setErr(null)
+      },
+      (e) => { setErr('Gagal ambil GPS: ' + e.message); setGettingLoc(false) },
+      { enableHighAccuracy: true }
+    )
+  }
 
   const submit = async (e) => {
     e.preventDefault()
     const total = Number(form.totalPortions)
     const qr = Number(form.qrQuota)
-    if (!form.title.trim() || !form.food.trim()) return setErr('Judul dan menu wajib diisi.')
+    if (!form.title.trim() || !form.food.trim() || !form.venue.trim() || !form.address.trim()) {
+      return setErr('Judul, menu, nama tempat, dan alamat wajib diisi.')
+    }
     if (!total || total < 1) return setErr('Total porsi minimal 1.')
     if (!qr || qr < 0 || qr > total) return setErr('Kuota QR harus 0 sampai total porsi.')
     setErr(null)
-    await createSession({
-      ...form,
-      totalPortions: total,
-      qrQuota: qr,
-      walkinQuota: total - qr,
-      recurring: form.recurring ? 'weekly' : null,
-    })
+    const res = await createSession(form)
+    if (!res.ok) return setErr(res.message)
     onDone()
   }
 
   return (
     <form onSubmit={submit} className="bg-alabaster border border-border rounded-2xl p-4 mb-4">
-      <h4 className="text-sm font-extrabold text-ink mb-3">Jadwal jamah baru</h4>
+      <h4 className="text-sm font-extrabold text-ink mb-3">Jadwal pembagian baru</h4>
       <input value={form.title} onChange={set('title')} placeholder="Judul, mis. Jumat Berkah"
         className="w-full min-h-[46px] rounded-xl border border-border bg-card px-3 text-sm mb-2 outline-none focus:border-kunyit" />
       <input value={form.food} onChange={set('food')} placeholder="Menu, mis. Nasi padang · ayam goreng"
         className="w-full min-h-[46px] rounded-xl border border-border bg-card px-3 text-sm mb-2 outline-none focus:border-kunyit" />
-      <select value={form.spotId} onChange={set('spotId')}
-        className="w-full min-h-[46px] rounded-xl border border-border bg-card px-3 text-sm mb-2 outline-none focus:border-kunyit">
-        {spots.map((sp) => (
-          <option key={sp.id} value={sp.id}>{sp.name}</option>
-        ))}
-      </select>
+      <input value={form.venue} onChange={set('venue')} placeholder="Nama Tempat/Masjid, mis. Masjid Al-Falah"
+        className="w-full min-h-[46px] rounded-xl border border-border bg-card px-3 text-sm mb-2 outline-none focus:border-kunyit" />
+      <input value={form.address} onChange={set('address')} placeholder="Alamat lengkap, mis. Jl. Cibadak No. 45"
+        className="w-full min-h-[46px] rounded-xl border border-border bg-card px-3 text-sm mb-2 outline-none focus:border-kunyit" />
+      
+      <div className="flex items-center gap-2 mb-3">
+        <button type="button" onClick={getGps} disabled={gettingLoc}
+          className="flex-1 min-h-[40px] rounded-xl bg-card border border-border text-xs font-bold text-ink active:scale-95">
+          {gettingLoc ? 'Mengambil GPS...' : 'Gunakan Koordinat GPS Saya'}
+        </button>
+        <span className="text-[10px] text-stone font-mono">{form.lat.toFixed(4)}, {form.lng.toFixed(4)}</span>
+      </div>
       <div className="grid grid-cols-2 gap-2 mb-2">
         <input type="date" value={form.date} onChange={set('date')}
           className="min-h-[46px] rounded-xl border border-border bg-card px-3 text-sm outline-none focus:border-kunyit" />
@@ -158,10 +195,6 @@ function CreateForm({ onDone }) {
       <p className="text-[11px] text-stone mb-2">
         Kuota walk-in otomatis: {Math.max(0, Number(form.totalPortions) - Number(form.qrQuota))} porsi
       </p>
-      <label className="flex items-center gap-2 text-xs text-ink/70 mb-3">
-        <input type="checkbox" checked={form.recurring} onChange={set('recurring')} className="w-4 h-4 accent-[#D95D24]" />
-        Ulangi tiap minggu
-      </label>
       {err && <p className="text-xs text-kunyit mb-2">{err}</p>}
       <button className="w-full min-h-[48px] rounded-xl bg-kunyit text-white font-bold active:scale-[0.97]">
         Simpan Jadwal
@@ -279,7 +312,7 @@ function Dashboard({ onScan }) {
                   <div className="min-w-0">
                     <h4 className="text-sm font-extrabold text-ink leading-snug">{s.title}</h4>
                     <p className="text-xs text-stone">{s.date} · {s.time}</p>
-                    <p className="text-xs text-stone">{getSpot(s.spotId)?.name}</p>
+                    <p className="text-xs text-stone">{s.venue}</p>
                   </div>
                   <span className={`text-[10px] font-bold uppercase tracking-wider px-2 py-1 rounded border ${STATUS_STYLE[s.status]}`}>
                     {STATUS_TEXT[s.status]}
@@ -294,7 +327,7 @@ function Dashboard({ onScan }) {
                 </div>
 
                 <div className="flex gap-2">
-                  {(s.status === 'live' || s.status === 'confirmed') && (
+                  {(s.status === 'live' || s.status === 'confirmed_h1') && (
                     <>
                       <div className="flex-1 flex gap-1">
                         <button
@@ -317,6 +350,13 @@ function Dashboard({ onScan }) {
                         className="flex-1 min-h-[46px] rounded-xl border border-pandan text-pandan text-xs font-bold active:scale-95"
                       >
                         Scan QR
+                      </button>
+                      <button
+                        onClick={async () => await releaseNoShow(s.id)}
+                        title="Rilis kupon tidak diambil ke kuota walk-in"
+                        className="min-h-[46px] px-2 rounded-xl border border-ochre/40 text-ochre text-[10px] font-bold active:scale-95"
+                      >
+                        Rilis
                       </button>
                     </>
                   )}
