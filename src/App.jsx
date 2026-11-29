@@ -41,7 +41,7 @@ function MainApp() {
                 <h1 className="text-lg font-extrabold text-ink tracking-tight">Sebungkus</h1>
               </div>
               <p className="text-[11px] text-stone mt-0.5">
-                Jamah komunitas · Bandung hari ini
+                Jamah komunitas gratis · {liveSessions.length} lokasi buka
               </p>
             </div>
             <div className="flex items-center gap-1">
