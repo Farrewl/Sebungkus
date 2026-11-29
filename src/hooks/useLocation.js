@@ -13,17 +13,22 @@ export function useLocation() {
   const ask = () => {
     if (!navigator.geolocation) return setError('Lokasi tidak didukung')
     setAsking(true)
-    navigator.geolocation.getCurrentPosition(
-      (pos) => {
-        const d = { lat: pos.coords.latitude, lng: pos.coords.longitude, timestamp: Date.now() }
-        setLoc(d)
-        setError(null)
-        setAsking(false)
-        localStorage.setItem('sebungkus:loc', JSON.stringify(d))
-      },
-      (err) => { setError(err.message); setAsking(false) },
-      { enableHighAccuracy: true, timeout: 10000, maximumAge: 60000 }
-    )
+    try {
+      navigator.geolocation.getCurrentPosition(
+        (pos) => {
+          const d = { lat: pos.coords.latitude, lng: pos.coords.longitude, timestamp: Date.now() }
+          setLoc(d)
+          setError(null)
+          setAsking(false)
+          try { localStorage.setItem('sebungkus:loc', JSON.stringify(d)) } catch {}
+        },
+        (err) => { setError(err.message); setAsking(false) },
+        { enableHighAccuracy: true, timeout: 10000, maximumAge: 60000 }
+      )
+    } catch {
+      setError('Lokasi tidak bisa diakses di browser ini')
+      setAsking(false)
+    }
   }
 
   useEffect(() => {

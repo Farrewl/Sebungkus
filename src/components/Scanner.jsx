@@ -45,11 +45,17 @@ export default function Scanner({ onClose }) {
       ).then(() => {
         const v = document.querySelector('#sb-reader video')
         if (v) { v.setAttribute('playsinline', 'true'); v.setAttribute('muted', 'true'); v.playsInline = true; v.muted = true }
-      }).catch(() => {
-        if (mounted) setCamError(true)
+      }).catch((err) => {
+        if (!mounted) return
+        const n = err?.name || ''
+        if (n === 'NotAllowedError') setCamError('Izin kamera ditolak. Gunakan input kode di bawah.')
+        else if (n === 'NotFoundError') setCamError('Kamera tidak ditemukan. Gunakan input kode di bawah.')
+        else if (n === 'NotReadableError') setCamError('Kamera sedang dipakai aplikasi lain. Gunakan input kode di bawah.')
+        else if (!window.isSecureContext) setCamError('Kamera butuh HTTPS. Gunakan input kode di bawah.')
+        else setCamError('Kamera tidak tersedia. Gunakan input kode di bawah.')
       })
     } catch {
-      if (mounted) setCamError(true)
+      if (mounted) setCamError('Kamera tidak bisa dimulai. Gunakan input kode di bawah.')
     }
     return () => {
       mounted = false

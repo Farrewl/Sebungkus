@@ -4,7 +4,7 @@
   "description": "",
   "scripts": {
     "dev": "vite --host",
-    "build": "npm install --include=dev && vite build",
+    "build": "vite build",
     "preview": "vite preview --host"
   },
   "repository": {
@@ -25,13 +25,10 @@
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.119.2",
-    "autoprefixer": "^10.7.1",
-    "clsx": "^2.1.1",
     "framer-motion": "^14.14.0",
     "html5-qrcode": "^2.3.8",
     "leaflet": "^1.9.4",
     "lucide-react": "^1.83.0",
-    "postcss": "^8.5.34",
     "qrcode.react": "^4.2.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",

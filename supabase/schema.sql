@@ -3,17 +3,23 @@
 -- Paste into Supabase SQL Editor. Idempotent: safe to re-run.
 -- =====================================================================
 
-create extension if not exists pgcrypto;
+create schema if not exists extensions;
+create extension if not exists pgcrypto with schema extensions;
 
--- Secret used for QR HMAC. GANTI dengan string acak milikmu sebelum pakai.
+-- Secret QR HMAC. GANTI string ini sebelum dipakai publik.
 create or replace function public.qr_hmac_secret()
-returns text language sql immutable as $$ select 'GANTI_DENGAN_STRING_RAHASIA_PANJANG_MU' $$;
+returns text language sql immutable
+set search_path = public, extensions
+as $$ select 'GANTI_DENGAN_STRING_RAHASIA_PANJANG_MU' $$;
+
+-- Secret tidak boleh dibaca siapapun lewat SQL/RPC.
+revoke all on function public.qr_hmac_secret() from public, anon, authenticated;
 
 -- =====================================================================
 -- 1. TABLES
 -- =====================================================================
 
-create table if not exists organizers (
+create table if not exists public.organizers (
   id uuid primary key references auth.users(id) on delete cascade,
   name text not null,
   address text,
@@ -23,9 +29,9 @@ create table if not exists organizers (
   created_at timestamptz not null default now()
 );
 
-create table if not exists meal_sessions (
+create table if not exists public.meal_sessions (
   id uuid primary key default gen_random_uuid(),
-  organizer_id uuid not null references organizers(id) on delete cascade,
+  organizer_id uuid not null references public.organizers(id) on delete cascade,
   title text not null,
   menu text,
   venue text,
@@ -43,12 +49,17 @@ create table if not exists meal_sessions (
   walkin_remaining integer not null default 0,
   walkin_served integer not null default 0,
   created_at timestamptz not null default now(),
-  check (status in ('scheduled','confirmed_h1','live','closed'))
+  constraint meal_sessions_status_check check (status in ('scheduled','confirmed_h1','live','closed')),
+  constraint meal_sessions_quota_check check (
+    qr_quota >= 0 and walkin_quota >= 0
+    and qr_remaining >= 0 and walkin_remaining >= 0
+    and qr_redeemed >= 0 and walkin_served >= 0
+  )
 );
 
-create table if not exists reservations (
+create table if not exists public.reservations (
   id uuid primary key default gen_random_uuid(),
-  session_id uuid not null references meal_sessions(id) on delete cascade,
+  session_id uuid not null references public.meal_sessions(id) on delete cascade,
   ticket_code text not null,
   hmac_signature text not null,
   device_token_hash text not null,
@@ -56,23 +67,27 @@ create table if not exists reservations (
   created_at timestamptz not null default now(),
   redeemed_at timestamptz,
   expires_at timestamptz not null default (now() + interval '1 day'),
-  check (status in ('active','redeemed','expired_released'))
+  constraint reservations_status_check check (status in ('active','redeemed','expired_released'))
 );
 
-create index if not exists idx_meal_sessions_org on meal_sessions (organizer_id);
-create index if not exists idx_meal_sessions_status_date on meal_sessions (status, date);
-create index if not exists idx_res_session on reservations (session_id);
-create index if not exists idx_res_ticket on reservations (ticket_code);
-create index if not exists idx_res_device_session on reservations (device_token_hash, session_id);
+create index if not exists idx_meal_sessions_org on public.meal_sessions (organizer_id);
+create index if not exists idx_meal_sessions_status_date on public.meal_sessions (status, date);
+create index if not exists idx_res_session on public.reservations (session_id);
+create index if not exists idx_res_ticket on public.reservations (ticket_code);
+create index if not exists idx_res_device_session on public.reservations (device_token_hash, session_id);
 
 -- =====================================================================
 -- 2. AUTO-CREATE ORGANIZER ROW SAAT SIGNUP
 -- =====================================================================
 create or replace function public.handle_new_organizer()
-returns trigger language plpgsql security definer set search_path = public as $$
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
 begin
   insert into public.organizers (id, name)
-  values (new.id, coalesce(new.raw_user_meta_data->>'name', split_part(new.email,'@',1)))
+  values (new.id, coalesce(nullif(new.raw_user_meta_data->>'name',''), split_part(new.email,'@',1)))
   on conflict (id) do nothing;
   return new;
 end; $$;
@@ -82,42 +97,69 @@ create trigger on_auth_user_created
   after insert on auth.users
   for each row execute function public.handle_new_organizer();
 
+-- Jaring pengaman untuk akun yang dibuat sebelum trigger terpasang.
+create or replace function public.ensure_organizer_profile()
+returns void
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  if auth.uid() is null then return; end if;
+  insert into public.organizers (id, name)
+  select id, coalesce(nullif(raw_user_meta_data->>'name',''), split_part(email,'@',1))
+  from auth.users where id = auth.uid()
+  on conflict (id) do nothing;
+end; $$;
+
+revoke all on function public.ensure_organizer_profile() from public;
+grant execute on function public.ensure_organizer_profile() to authenticated;
+
 -- =====================================================================
 -- 3. ROW LEVEL SECURITY
 -- =====================================================================
-alter table organizers enable row level security;
-alter table meal_sessions enable row level security;
-alter table reservations enable row level security;
+alter table public.organizers enable row level security;
+alter table public.meal_sessions enable row level security;
+alter table public.reservations enable row level security;
 
-drop policy if exists organizers_select_public on organizers;
-create policy organizers_select_public on organizers for select to anon, authenticated using (true);
+drop policy if exists organizers_select_public on public.organizers;
+create policy organizers_select_public on public.organizers for select to anon, authenticated using (true);
 
-drop policy if exists organizers_write_self on organizers;
-create policy organizers_write_self on organizers for all to authenticated
+drop policy if exists organizers_write_self on public.organizers;
+create policy organizers_write_self on public.organizers for all to authenticated
   using (auth.uid() = id) with check (auth.uid() = id);
 
-drop policy if exists meal_sessions_select_public on meal_sessions;
-create policy meal_sessions_select_public on meal_sessions for select to anon, authenticated using (true);
+drop policy if exists meal_sessions_select_public on public.meal_sessions;
+create policy meal_sessions_select_public on public.meal_sessions for select to anon, authenticated using (true);
 
-drop policy if exists meal_sessions_insert_owner on meal_sessions;
-create policy meal_sessions_insert_owner on meal_sessions for insert to authenticated
+drop policy if exists meal_sessions_insert_owner on public.meal_sessions;
+create policy meal_sessions_insert_owner on public.meal_sessions for insert to authenticated
   with check (auth.uid() = organizer_id);
 
-drop policy if exists meal_sessions_update_owner on meal_sessions;
-create policy meal_sessions_update_owner on meal_sessions for update to authenticated
+drop policy if exists meal_sessions_update_owner on public.meal_sessions;
+create policy meal_sessions_update_owner on public.meal_sessions for update to authenticated
   using (auth.uid() = organizer_id) with check (auth.uid() = organizer_id);
 
-drop policy if exists meal_sessions_delete_owner on meal_sessions;
-create policy meal_sessions_delete_owner on meal_sessions for delete to authenticated
+drop policy if exists meal_sessions_delete_owner on public.meal_sessions;
+create policy meal_sessions_delete_owner on public.meal_sessions for delete to authenticated
   using (auth.uid() = organizer_id);
 
--- Reservations: anon & authenticated bisa BACA (cek kupon sendiri), TIDAK bisa tulis.
-drop policy if exists reservations_select on reservations;
-create policy reservations_select on reservations for select to anon, authenticated using (true);
+-- Reservations: hanya organizer pemilik sesi yang boleh membaca.
+-- device_token_hash dan hmac_signature tidak boleh bocor ke anon.
+drop policy if exists reservations_select on public.reservations;
+drop policy if exists reservations_owner_select on public.reservations;
+create policy reservations_owner_select on public.reservations for select to authenticated
+  using (exists (
+    select 1 from public.meal_sessions ms
+    where ms.id = session_id and ms.organizer_id = auth.uid()
+  ));
 
--- Guard: blokir perubahan langsung pada kolom stok kecuali lewat RPC.
+-- Guard: blokir perubahan langsung kolom stok kecuali lewat RPC.
 create or replace function public.guard_quota_columns()
-returns trigger language plpgsql as $$
+returns trigger
+language plpgsql
+set search_path = public
+as $$
 begin
   if coalesce(current_setting('app.rpc_guard', true),'') = '1' then return new; end if;
   if tg_op = 'UPDATE' and (
@@ -131,8 +173,8 @@ begin
   return new;
 end; $$;
 
-drop trigger if exists guard_meal_session_quota on meal_sessions;
-create trigger guard_meal_session_quota before update on meal_sessions
+drop trigger if exists guard_meal_session_quota on public.meal_sessions;
+create trigger guard_meal_session_quota before update on public.meal_sessions
   for each row execute function public.guard_quota_columns();
 
 -- =====================================================================
@@ -142,41 +184,61 @@ create or replace function public.claim_portion(
   p_session_id uuid,
   p_device_token_hash text
 )
-returns json language plpgsql security definer set search_path = public as $$
+returns json
+language plpgsql
+security definer
+set search_path = public, extensions
+as $$
 declare
   v_qr_remaining int;
   v_status text;
+  v_device text;
   v_ticket_code text;
   v_sig text;
   v_exp timestamptz;
   v_exp_epoch bigint;
   v_id uuid;
+  v_try int := 0;
 begin
   perform set_config('app.rpc_guard','1',true);
 
+  v_device := nullif(trim(coalesce(p_device_token_hash,'')), '');
+  if v_device is null then return json_build_object('error','Perangkat tidak dikenali. Muat ulang halaman.'); end if;
+
   select qr_remaining, status into v_qr_remaining, v_status
-  from meal_sessions where id = p_session_id for update;
+  from public.meal_sessions where id = p_session_id for update;
   if not found then return json_build_object('error','Sesi tidak ditemukan.'); end if;
   if v_status not in ('live','confirmed_h1') then return json_build_object('error','Sesi belum dibuka.'); end if;
-  if v_qr_remaining <= 0 then return json_build_object('error','Kuota QR habis.'); end if;
+  if v_qr_remaining <= 0 then return json_build_object('error','Kuota QR sudah habis.'); end if;
 
-  if exists (select 1 from reservations
-             where session_id = p_session_id and device_token_hash = p_device_token_hash and status = 'active') then
-    return json_build_object('error','Kamu sudah mengambil porsi di sesi ini.');
+  if exists (select 1 from public.reservations
+             where session_id = p_session_id and device_token_hash = v_device and status = 'active') then
+    return json_build_object('error','Kamu sudah mengambil kupon untuk sesi ini.');
   end if;
 
-  update meal_sessions set qr_remaining = qr_remaining - 1
+  update public.meal_sessions set qr_remaining = qr_remaining - 1
   where id = p_session_id and qr_remaining > 0;
-  if not found then return json_build_object('error','Kuota habis saat proses.'); end if;
+  if not found then return json_build_object('error','Kuota QR sudah habis.'); end if;
 
   v_exp := now() + interval '1 day';
   v_exp_epoch := extract(epoch from v_exp)::bigint;
-  v_ticket_code := 'SBG-' || upper(encode(gen_random_bytes(4),'hex'));
-  v_sig := encode(hmac(v_ticket_code || '.' || p_session_id::text || '.' || v_exp_epoch::text,
-                       public.qr_hmac_secret(), 'sha256'),'hex');
 
-  insert into reservations (session_id, ticket_code, hmac_signature, device_token_hash, status, expires_at)
-  values (p_session_id, v_ticket_code, v_sig, p_device_token_hash, 'active', v_exp)
+  -- Ulangi bila kode kupon bentrok (tabrakan 4 byte sangat jarang tapi mungkin).
+  loop
+    v_try := v_try + 1;
+    v_ticket_code := 'SBG-' || upper(encode(gen_random_bytes(4),'hex'));
+    exit when not exists (select 1 from public.reservations where ticket_code = v_ticket_code);
+    if v_try >= 5 then
+      update public.meal_sessions set qr_remaining = qr_remaining + 1 where id = p_session_id;
+      return json_build_object('error','Gagal membuat kode kupon. Coba lagi.');
+    end if;
+  end loop;
+
+  v_sig := encode(hmac(v_ticket_code || '.' || p_session_id::text || '.' || v_exp_epoch::text,
+                                  public.qr_hmac_secret(), 'sha256'),'hex');
+
+  insert into public.reservations (session_id, ticket_code, hmac_signature, device_token_hash, status, expires_at)
+  values (p_session_id, v_ticket_code, v_sig, v_device, 'active', v_exp)
   returning id into v_id;
 
   return json_build_object('ok', true, 'ticket', json_build_object(
@@ -188,39 +250,70 @@ begin
   ));
 end; $$;
 
+revoke all on function public.claim_portion(uuid, text) from public;
+grant execute on function public.claim_portion(uuid, text) to anon, authenticated;
+
 -- =====================================================================
 -- 5. RPC: REDEEM QR (hanya organizer pemilik sesi)
+--    p_ticket_code: kode saja (SBG-XXXX) ATAU payload QR penuh.
 -- =====================================================================
 create or replace function public.redeem_qr_ticket(
   p_ticket_code text,
-  p_session_id uuid
+  p_payload text default null
 )
-returns json language plpgsql security definer set search_path = public as $$
+returns json
+language plpgsql
+security definer
+set search_path = public, extensions
+as $$
 declare
   v_owner uuid;
-  v_res reservations%rowtype;
+  v_res public.reservations%rowtype;
+  v_code text;
+  v_parts text[];
+  v_epoch bigint;
+  v_sig text;
 begin
   perform set_config('app.rpc_guard','1',true);
 
-  select organizer_id into v_owner from meal_sessions where id = p_session_id;
-  if not found then return json_build_object('error','Sesi tidak ditemukan.'); end if;
+  v_code := upper(trim(split_part(coalesce(p_ticket_code,''), '.', 1)));
+  if v_code = '' then return json_build_object('error','Kode kupon kosong.'); end if;
+
+  select * into v_res from public.reservations
+  where ticket_code = v_code order by created_at desc limit 1 for update;
+  if not found then return json_build_object('error','Kupon tidak ditemukan.'); end if;
+
+  select organizer_id into v_owner from public.meal_sessions where id = v_res.session_id;
   if auth.uid() is null or auth.uid() <> v_owner then return json_build_object('error','Bukan sesi milikmu.'); end if;
 
-  select * into v_res from reservations
-  where ticket_code = upper(trim(p_ticket_code)) and session_id = p_session_id
-  order by created_at desc limit 1 for update;
+  -- Validasi tanda tangan bila pemindai mengirim payload QR lengkap.
+  if coalesce(p_payload,'') <> '' then
+    v_parts := string_to_array(trim(p_payload), '.');
+    if array_length(v_parts, 1) <> 4 then return json_build_object('error','Kupon tidak valid.'); end if;
+    begin
+      v_epoch := v_parts[3]::bigint;
+    exception when others then
+      return json_build_object('error','Kupon tidak valid.');
+    end;
+    v_sig := encode(hmac(v_parts[1] || '.' || v_parts[2] || '.' || v_parts[3],
+                                    public.qr_hmac_secret(), 'sha256'),'hex');
+    if v_sig <> v_parts[4] then return json_build_object('error','Kupon tidak valid.'); end if;
+  end if;
 
-  if not found then return json_build_object('error','Kupon tidak ditemukan.'); end if;
-  if v_res.status <> 'active' then return json_build_object('error','Kupon sudah dipakai.'); end if;
+  if v_res.status = 'redeemed' then return json_build_object('error','Kupon sudah dipakai.'); end if;
+  if v_res.status = 'expired_released' then return json_build_object('error','Kupon kedaluwarsa.'); end if;
   if v_res.expires_at < now() then
-    update reservations set status = 'expired_released' where id = v_res.id;
+    update public.reservations set status = 'expired_released' where id = v_res.id;
     return json_build_object('error','Kupon kedaluwarsa.');
   end if;
 
-  update reservations set status = 'redeemed', redeemed_at = now() where id = v_res.id;
-  update meal_sessions set qr_redeemed = qr_redeemed + 1 where id = p_session_id;
-  return json_build_object('ok', true, 'ticket', json_build_object('id', v_res.id, 'sessionId', p_session_id));
+  update public.reservations set status = 'redeemed', redeemed_at = now() where id = v_res.id;
+  update public.meal_sessions set qr_redeemed = qr_redeemed + 1 where id = v_res.session_id;
+  return json_build_object('ok', true, 'ticket', json_build_object('id', v_res.id, 'sessionId', v_res.session_id));
 end; $$;
+
+revoke all on function public.redeem_qr_ticket(text, text) from public;
+grant execute on function public.redeem_qr_ticket(text, text) to authenticated;
 
 -- =====================================================================
 -- 6. RPC: WALK-IN +1 / -1 (hanya organizer pemilik)
@@ -229,99 +322,127 @@ create or replace function public.record_walkin_claim(
   p_session_id uuid,
   p_delta integer
 )
-returns json language plpgsql security definer set search_path = public as $$
+returns json
+language plpgsql
+security definer
+set search_path = public
+as $$
 declare
   v_owner uuid;
   v_remaining int;
 begin
   perform set_config('app.rpc_guard','1',true);
-  select organizer_id into v_owner from meal_sessions where id = p_session_id for update;
+  select organizer_id into v_owner from public.meal_sessions where id = p_session_id for update;
   if not found then return json_build_object('error','Sesi tidak ditemukan.'); end if;
   if auth.uid() is null or auth.uid() <> v_owner then return json_build_object('error','Bukan sesi milikmu.'); end if;
 
-  if p_delta = 1 then
-    update meal_sessions set walkin_remaining = walkin_remaining - 1, walkin_served = walkin_served + 1
+  if p_delta > 0 then
+    update public.meal_sessions set walkin_remaining = walkin_remaining - 1, walkin_served = walkin_served + 1
     where id = p_session_id and walkin_remaining > 0
     returning walkin_remaining into v_remaining;
     if not found then return json_build_object('error','Kuota walk-in habis.'); end if;
   else
-    update meal_sessions set walkin_remaining = least(walkin_quota, walkin_remaining + 1),
+    update public.meal_sessions set walkin_remaining = walkin_remaining + 1,
       walkin_served = greatest(0, walkin_served - 1)
-    where id = p_session_id returning walkin_remaining into v_remaining;
+    where id = p_session_id and walkin_served > 0
+    returning walkin_remaining into v_remaining;
+    if not found then return json_build_object('error','Belum ada walk-in untuk dibatalkan.'); end if;
   end if;
 
   return json_build_object('ok', true, 'walkin_remaining', v_remaining);
 end; $$;
 
+revoke all on function public.record_walkin_claim(uuid, integer) from public;
+grant execute on function public.record_walkin_claim(uuid, integer) to authenticated;
+
 -- =====================================================================
--- 7. RPC: RELEASE NO-SHOW (dipanggil organizer / cron)
+-- 7. RPC: RELEASE NO-SHOW (organizer atau pg_cron)
+--    Slot kupon yang tidak diambil pindah ke walk-in.
 -- =====================================================================
 create or replace function public.release_expired_reservations(p_session_id uuid)
-returns integer language plpgsql security definer set search_path = public as $$
+returns integer
+language plpgsql
+security definer
+set search_path = public
+as $$
 declare
+  v_owner uuid;
   v_cutoff timestamptz;
   v_count int;
 begin
   perform set_config('app.rpc_guard','1',true);
-  select ((date || ' ' || time)::timestamp at time zone 'Asia/Jakarta') + cutoff_minutes * interval '1 minute'
-  into v_cutoff from meal_sessions where id = p_session_id;
-  if v_cutoff is null or now() <= v_cutoff then return 0; end if;
 
-  update reservations set status = 'expired_released', redeemed_at = now()
-  where session_id = p_session_id and status = 'active' and created_at < v_cutoff;
+  select organizer_id,
+         ((date || ' ' || time)::timestamp at time zone 'Asia/Jakarta') + cutoff_minutes * interval '1 minute'
+  into v_owner, v_cutoff
+  from public.meal_sessions where id = p_session_id;
+  if v_cutoff is null then return 0; end if;
+
+  -- Owner (lewat aplikasi) atau pemanggil SQL langsung tanpa JWT (pg_cron).
+  if auth.role() is not null and auth.uid() is distinct from v_owner then
+    return 0;
+  end if;
+  if now() <= v_cutoff then return 0; end if;
+
+  update public.reservations set status = 'expired_released'
+  where session_id = p_session_id and status = 'active'
+    and (expires_at < now() or created_at < v_cutoff);
   get diagnostics v_count = row_count;
 
   if v_count > 0 then
-    update meal_sessions set walkin_remaining = walkin_remaining + v_count
+    update public.meal_sessions set walkin_remaining = walkin_remaining + v_count
     where id = p_session_id;
   end if;
   return v_count;
 end; $$;
 
+revoke all on function public.release_expired_reservations(uuid) from public;
+grant execute on function public.release_expired_reservations(uuid) to authenticated;
+
 -- =====================================================================
 -- 8. REALTIME
 -- =====================================================================
 do $$ begin
-  alter publication supabase_realtime add table meal_sessions;
-exception when duplicate_object then null; end $$;
-do $$ begin
-  alter publication supabase_realtime add table reservations;
-exception when duplicate_object then null; end $$;
+  alter publication supabase_realtime add table public.meal_sessions;
+exception when duplicate_object then null; when undefined_object then null; end $$;
 
 -- =====================================================================
 -- 9. AUTO RELEASE NO-SHOW TIAP 5 MENIT (opsional, butuh pg_cron)
 -- =====================================================================
-do $$ begin
-  create extension if not exists pg_cron;
-  perform cron.schedule(
-    'sebungkus-release-no-show',
-    '*/5 * * * *',
-    $job$ select public.release_expired_reservations(id) from public.meal_sessions where status in ('live','closed'); $job$
-  );
-exception when others then
-  raise notice 'pg_cron tidak tersedia, rilis no-show bisa dipicu tombol Rilis di aplikasi.';
+do $$
+begin
+  begin
+    create extension if not exists pg_cron;
+    perform cron.unschedule('sebungkus-release-no-show');
+  exception when others then null;
+  end;
+  begin
+    perform cron.schedule(
+      'sebungkus-release-no-show',
+      '*/5 * * * *',
+      $job$ select public.release_expired_reservations(id) from public.meal_sessions where status in ('live','closed'); $job$
+    );
+  exception when others then
+    raise notice 'pg_cron tidak tersedia, rilis no-show bisa dipicu tombol Rilis di aplikasi.';
+  end;
 end $$;
 
 -- =====================================================================
 -- 10. SEED: 3 titik komunitas (aman diulang)
---    JALANKAN SETELAH minimal 1 organizer signup lewat aplikasi.
+--     Butuh minimal 1 organizer di tabel organizers.
 -- =====================================================================
-insert into organizers (id, name, address, lat, lng, verified)
-select u.id, 'DKM Komunitas Bandung', 'Bandung', -6.9175, 107.6191, true
-from auth.users u
-where not exists (select 1 from organizers o where o.id = u.id)
-limit 1
-on conflict (id) do nothing;
+update public.organizers set verified = true
+where id = (select id from auth.users order by created_at limit 1);
 
-insert into meal_sessions (organizer_id, title, menu, venue, address, lat, lng, date, time, status, cutoff_minutes, qr_quota, qr_remaining, walkin_quota, walkin_remaining)
+insert into public.meal_sessions (organizer_id, title, menu, venue, address, lat, lng, date, time, status, cutoff_minutes, qr_quota, qr_remaining, walkin_quota, walkin_remaining)
 select o.id, v.title, v.menu, v.venue, v.address, v.lat, v.lng,
-       (current_date + v.d), v.time, v.st, 15, v.q, v.q, v.w, v.w
-from organizers o
+       to_char((current_date + v.d)::date, 'YYYY-MM-DD'), v.time, v.st, 15, v.q, v.q, v.w, v.w
+from public.organizers o
 cross join (values
   ('Jumat Berkah Komunitas','Nasi padang, ayam goreng, lalapan','Masjid Raya Al-Falah','Jl. Cibadak No.45, Bandung',-6.9175::float8,107.6191::float8,0,'05:30','live',35,25),
   ('Jamah Subuh Keluarga','Nasi uduk, sayur lodeh, tempe orek','Masjid Al-Lathif','Jl. Cihampelas No.12, Bandung',-6.8956::float8,107.6043::float8,1,'07:00','confirmed_h1',20,20),
   ('Dapur Komunitas Pasir Kaliki','Soto ayam, keripik, es teh manis','Dapur Komunitas Pasir Kaliki','Jl. Raya Pasir Kaliki, Bandung',-6.9083::float8,107.5985::float8,2,'11:00','scheduled',15,25)
 ) as v(title,menu,venue,address,lat,lng,d,time,st,q,w)
 where o.verified = true
-  and not exists (select 1 from meal_sessions ms where ms.organizer_id = o.id and ms.title = v.title)
+  and not exists (select 1 from public.meal_sessions ms where ms.organizer_id = o.id and ms.title = v.title)
 on conflict do nothing;

@@ -1,7 +1,8 @@
 import { lazy, Suspense, useState } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
-import { useStore, sessionStats } from './store'
+import { useStore, sessionStats, ticketActive } from './store'
 import { useLocation } from './hooks/useLocation'
+import { supabaseConfigured } from './lib/supabase'
 import SebungkusBrandMark from './components/vectors/SebungkusBrandMark'
 import { Ticket as TicketIcon } from 'lucide-react'
 const MapView = lazy(() => import('./components/MapView'))
@@ -16,13 +17,12 @@ const fmtCount = (n) => n.toLocaleString('id-ID')
 function MainApp() {
   const { sessions, tickets, organizer, online } = useStore()
   const { loc, asking, error: locError, ask } = useLocation()
-  const [sheet, setSheet] = useState(null) // { spotId, sessionId }
+  const [sheet, setSheet] = useState(null) // { sessionId }
   const [ticket, setTicket] = useState(null)
   const [orgOpen, setOrgOpen] = useState(false)
   const [scanning, setScanning] = useState(false)
-  const [myTicketsOpen, setMyTicketsOpen] = useState(false)
 
-  const activeTickets = tickets.filter((t) => !t.redeemed && !t.expired)
+  const activeTickets = tickets.filter(ticketActive)
   const liveSessions = sessions.filter((s) => s.status === 'live')
   const totalRemaining = liveSessions.reduce((a, s) => a + sessionStats(s).remaining, 0)
   const myTicket = activeTickets[0]
@@ -126,7 +126,7 @@ function MainApp() {
 
         {/* Sticky my ticket */}
         <AnimatePresence>
-          {myTicket && !myTicketsOpen && (
+          {myTicket && (
             <motion.div
               initial={{ y: 80, opacity: 0 }}
               animate={{ y: 0, opacity: 1 }}
@@ -154,6 +154,7 @@ function MainApp() {
             <BottomSheet
               data={sheet}
               onClose={() => setSheet(null)}
+              onOpen={openSpot}
               onTicket={(t) => {
                 setSheet(null)
                 setTicket(t)
@@ -191,6 +192,19 @@ function MainApp() {
 
 
 export default function App() {
-  if (!import.meta.env.VITE_SUPABASE_URL) return <div className='p-10 text-kunyit font-bold'>Supabase URL belum diset.</div>;
+  if (!supabaseConfigured) {
+    return (
+      <div className="min-h-[100dvh] max-w-[430px] mx-auto flex items-center justify-center bg-alabaster">
+        <div className="p-6 text-center">
+          <h2 className="text-base font-extrabold text-ink mb-2">Konfigurasi Supabase Belum Diterapkan</h2>
+          <p className="text-xs text-stone leading-relaxed">
+            Isi <code className="font-mono bg-card px-1 py-0.5 rounded border border-border">VITE_SUPABASE_URL</code> dan{' '}
+            <code className="font-mono bg-card px-1 py-0.5 rounded border border-border">VITE_SUPABASE_ANON_KEY</code> di
+            environment variables Vercel atau file <code className="font-mono">.env</code> lokal.
+          </p>
+        </div>
+      </div>
+    )
+  }
   return <MainApp />
 }

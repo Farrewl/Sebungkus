@@ -1,11 +1,10 @@
 import { motion } from 'framer-motion'
 import { QRCodeSVG } from 'qrcode.react'
-import { useStore, getSession } from '../store'
+import { getSession } from '../store'
 import TicketOrnamentSvg from './vectors/TicketOrnamentSvg'
 import VerifiedStampSvg from './vectors/VerifiedStampSvg'
 
 export default function TicketModal({ ticket, onClose }) {
-  const { sessions } = useStore()
   const s = getSession(ticket.sessionId)
 
   return (

@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { LoaderCircle } from 'lucide-react'
-import { useStore, getSession, sessionStats, claimTicket } from '../store'
+import { useStore, getSession, sessionStats, claimTicket, ticketActive } from '../store'
 import { RollNumber } from './RollNumber'
 import { dist } from '../hooks/useLocation'
 import MealParcelIllustration from './vectors/MealParcelIllustration'
@@ -32,9 +32,7 @@ export default function SpotCard({ sessionId, onTicket, onOpen, loc }) {
   const { remaining, pctTotal } = sessionStats(s)
   const status = STATUS[s.status]
   const low = pctTotal <= 20 && s.status === 'live'
-  const activeTicket = store.tickets.find(
-    (t) => t.sessionId === s.id && !t.redeemed && !t.expired,
-  )
+  const activeTicket = store.tickets.find((t) => t.sessionId === s.id && ticketActive(t))
 
   const handleClaim = async () => {
     if (claiming) return

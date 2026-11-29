@@ -1,6 +1,6 @@
 import { motion } from 'framer-motion'
 import { X } from 'lucide-react'
-import { useStore, getSpot, getSession, sessionStats, claimTicket } from '../store'
+import { useStore, getSession, sessionStats, claimTicket, ticketActive } from '../store'
 import { RollNumber } from './RollNumber'
 import MealParcelIllustration from './vectors/MealParcelIllustration'
 
@@ -11,7 +11,7 @@ const statusLabel = {
   closed: 'Tutup',
 }
 
-export default function BottomSheet({ data, onClose, onTicket }) {
+export default function BottomSheet({ data, onClose, onTicket, onOpen }) {
   const store = useStore()
   const focus = getSession(data.sessionId)
   const spot = focus ? { name: focus.venue, address: focus.address, lat: focus.lat, lng: focus.lng } : null
@@ -19,9 +19,7 @@ export default function BottomSheet({ data, onClose, onTicket }) {
 
   if (!spot || !focus) return null
   const { remaining, pctTotal, remainingQR, remainingWalkin } = sessionStats(focus)
-  const activeTicket = store.tickets.find(
-    (t) => t.sessionId === focus.id && !t.redeemed && !t.expired,
-  )
+  const activeTicket = store.tickets.find((t) => t.sessionId === focus.id && ticketActive(t))
   const low = pctTotal <= 20 && focus.status === 'live'
   const canClaim = remaining > 0 && (focus.status === 'live' || focus.status === 'confirmed_h1')
 
@@ -135,7 +133,10 @@ export default function BottomSheet({ data, onClose, onTicket }) {
                     return (
                       <button
                         key={s.id}
-                        onClick={() => onClose()}
+                        onClick={() => {
+                          onClose()
+                          if (onOpen) onOpen(s.id)
+                        }}
                         className="w-full text-left bg-card border border-border rounded-xl px-4 py-3 mb-2 flex items-center justify-between active:scale-[0.99]"
                       >
                         <div>

@@ -8,7 +8,14 @@ const EMPTY = { sessions: [], tickets: [], organizer: { name: '', isLoggedIn: fa
 function load() {
   try {
     const raw = localStorage.getItem(KEY)
-    if (raw) return { ...EMPTY, ...JSON.parse(raw), online: false }
+    if (raw) {
+      const saved = { ...EMPTY, ...JSON.parse(raw), online: false }
+      saved.tickets = (saved.tickets || []).map((t) => ({
+        ...t,
+        expired: Boolean(t.redeemed || (t.expiresAt && Date.now() / 1000 > t.expiresAt)),
+      }))
+      return saved
+    }
   } catch {}
   return EMPTY
 }
@@ -48,6 +55,7 @@ function fromRow(r) {
     date: r.date, time: r.time, status: r.status,
     totalPortions: r.qr_quota + r.walkin_quota,
     qrQuota: r.qr_quota, walkinQuota: r.walkin_quota,
+    qrRemaining: r.qr_remaining, walkinRemaining: r.walkin_remaining,
     qrClaimed: Math.max(0, r.qr_quota - r.qr_remaining),
     qrRedeemed: r.qr_redeemed || 0, walkinServed: r.walkin_served || 0,
     cutoffMinutes: r.cutoff_minutes, createdAt: Date.parse(r.created_at),
@@ -104,16 +112,27 @@ export function useStore() {
 
 async function syncOrganizer(session) {
   const { data } = await supabase.from('organizers').select('name, address, lat, lng').eq('id', session.user.id).maybeSingle()
-  state = { ...state, organizer: { name: data?.name || session.user.email || '', isLoggedIn: true } }
+  if (!data) {
+    // Profil belum ada (akun lama / trigger belum jalan): buat idempoten sebelum bisa membuat sesi.
+    const name = session.user.user_metadata?.name || session.user.email || 'Penyelenggara'
+    await supabase.from('organizers').upsert({ id: session.user.id, name }, { onConflict: 'id' })
+    state = { ...state, organizer: { name, isLoggedIn: true } }
+    save()
+    return
+  }
+  state = { ...state, organizer: { name: data.name || session.user.email || '', isLoggedIn: true } }
   save()
 }
 
 export function getSession(id) { return state.sessions.find((s) => s.id === id) }
-export function getSpot(id) { return deriveSpots(state.sessions).find((s) => s.id === id) }
+
+export function ticketActive(t) {
+  return Boolean(t && !t.redeemed && !t.expired && (!t.expiresAt || Date.now() / 1000 < t.expiresAt))
+}
 export function sessionStats(s) {
-  const remainingQR = Math.max(0, s.qrQuota - s.qrClaimed)
-  const remainingWalkin = Math.max(0, s.walkinQuota - s.walkinServed)
-  const remaining = remainingQR + remainingWalkin
+  const remainingQR = s.qrRemaining ?? Math.max(0, s.qrQuota - s.qrClaimed)
+  const remainingWalkin = s.walkinRemaining ?? Math.max(0, s.walkinQuota - s.walkinServed)
+  const remaining = Math.max(0, remainingQR) + Math.max(0, remainingWalkin)
   return { remainingQR, remainingWalkin, remaining, pctTotal: Math.round((remaining / (s.totalPortions || 1)) * 100) }
 }
 
@@ -145,6 +164,10 @@ export async function createSession(data) {
 export async function setSessionStatus(id, status) {
   const { error } = await supabase.from('meal_sessions').update({ status }).eq('id', id)
   if (error) return { ok: false, message: error.message }
+  // Tutup sesi: rilis kupon yang tidak diambil supaya porsi tidak hangus.
+  if (status === 'closed') {
+    await supabase.rpc('release_expired_reservations', { p_session_id: id })
+  }
   await refresh()
   return { ok: true }
 }
@@ -157,7 +180,7 @@ export async function claimTicket(sessionId) {
   if (data?.ticket) {
     const ticket = {
       code: data.ticket.code, payload: data.ticket.payload, sessionId,
-      issuedAt: Date.now(), redeemed: false, expired: false,
+      issuedAt: Date.now(), expiresAt: data.ticket.expiresAt, redeemed: false, expired: false,
     }
     state.tickets.push(ticket)
     save()
@@ -168,15 +191,18 @@ export async function claimTicket(sessionId) {
 }
 
 export async function redeemTicket(code) {
-  const payload = String(code || '').trim()
-  const parts = payload.split('.')
-  if (parts.length < 2) return { ok: false, message: 'Kupon tidak valid.' }
-  const ticketCode = parts[0].toUpperCase()
-  const sessionId = parts[1]
-  const { data, error } = await supabase.rpc('redeem_qr_ticket', { p_ticket_code: ticketCode, p_session_id: sessionId })
+  const raw = String(code || '').trim()
+  if (!raw) return { ok: false, message: 'Kupon tidak valid.' }
+  const parts = raw.split('.')
+  const isPayload = parts.length === 4
+  const ticketCode = (isPayload ? parts[0] : raw).toUpperCase()
+  const { data, error } = await supabase.rpc('redeem_qr_ticket', {
+    p_ticket_code: ticketCode,
+    p_payload: isPayload ? raw : null,
+  })
   if (error) return { ok: false, message: error.message }
   if (data?.error) return { ok: false, message: data.error }
-  const t = state.tickets.find((x) => x.payload === payload)
+  const t = state.tickets.find((x) => x.code === ticketCode)
   if (t) { t.redeemed = true; save() }
   await refresh()
   return { ok: true, ticket: t }

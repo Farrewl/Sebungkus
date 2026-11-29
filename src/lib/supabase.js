@@ -3,8 +3,7 @@ import { createClient } from '@supabase/supabase-js'
 const supabaseUrl = import.meta.env.VITE_SUPABASE_URL
 const supabaseAnonKey = import.meta.env.VITE_SUPABASE_ANON_KEY
 
-if (!supabaseUrl || !supabaseAnonKey) {
-  console.warn('Supabase URL atau Anon Key belum diset di .env')
-}
+export const supabaseConfigured = Boolean(supabaseUrl && supabaseAnonKey)
 
-export const supabase = createClient(supabaseUrl, supabaseAnonKey)
+// Klien hanya dibuat bila env lengkap; App menampilkan layar diagnostik bila belum.
+export const supabase = supabaseConfigured ? createClient(supabaseUrl, supabaseAnonKey) : null

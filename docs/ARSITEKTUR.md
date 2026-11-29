@@ -60,7 +60,7 @@ public/
 | Fungsi | Dipanggil dari | Tugas |
 |---|---|---|
 | `claim_portion(p_session_id, p_device_token_hash)` | warga | Klaim 1 kupon, atomik, cegah klaim ganda |
-| `redeem_qr_ticket(p_ticket_code, p_session_id)` | penyelenggara | Verifikasi HMAC dan tandai kupon terpakai |
+| `redeem_qr_ticket(p_ticket_code, p_payload)` | penyelenggara | Verifikasi HMAC dan tandai kupon terpakai |
 | `record_walkin_claim(p_session_id, p_delta)` | penyelenggara | Tambah/kurangi porsi walk-in |
 | `release_expired_reservations(p_session_id)` | penyelenggara / pg_cron | Kembalikan kuota kupon kedaluwarsa |
 
