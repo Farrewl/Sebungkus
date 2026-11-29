@@ -42,7 +42,7 @@ export default function BottomSheet({ data, onClose, onTicket }) {
       />
       <div className="absolute inset-0 flex justify-center pointer-events-none">
         <motion.div
-          className="w-full max-w-[430px] mt-auto pointer-events-auto bg-card rounded-t-3xl max-h-[86vh] overflow-y-auto shadow-2xl"
+          className="w-full max-w-[430px] mt-auto pointer-events-auto bg-card rounded-t-3xl max-h-[86dvh] overflow-y-auto shadow-2xl sb-safe-bottom"
           initial={{ y: '100%' }}
           animate={{ y: 0 }}
           exit={{ y: '100%' }}
@@ -55,7 +55,7 @@ export default function BottomSheet({ data, onClose, onTicket }) {
           }}
         >
           <div className="sticky top-0 z-10 bg-card pt-3 pb-3 px-5 border-b border-border/60">
-            <div className="w-10 h-1.5 rounded-full bg-border mx-auto mb-3" />
+            <div className="w-10 h-1.5 rounded-full bg-border mx-auto mb-3" style={{ touchAction: 'none' }} />
             <div className="flex items-start justify-between gap-3">
               <div className="min-w-0">
                 <h2 className="text-base font-extrabold text-ink leading-tight">{spot.name}</h2>

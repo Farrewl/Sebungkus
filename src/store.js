@@ -26,8 +26,12 @@ export function subscribe(listener) {
 }
 
 function deviceId() {
-  let id = localStorage.getItem('sebungkus:device')
-  if (!id) { id = crypto.randomUUID(); localStorage.setItem('sebungkus:device', id) }
+  let id = ''
+  try { id = localStorage.getItem('sebungkus:device') || '' } catch {}
+  if (!id) {
+    id = crypto.randomUUID()
+    try { localStorage.setItem('sebungkus:device', id) } catch {}
+  }
   return id
 }
 

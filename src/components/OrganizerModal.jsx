@@ -421,7 +421,7 @@ export default function OrganizerModal({ open, onClose, onScan }) {
           />
           <div className="absolute inset-0 flex justify-center pointer-events-none">
             <motion.div
-              className="w-full max-w-[430px] mt-auto pointer-events-auto bg-card rounded-t-3xl max-h-[92vh] overflow-y-auto shadow-2xl"
+              className="w-full max-w-[430px] mt-auto pointer-events-auto bg-card rounded-t-3xl max-h-[92dvh] overflow-y-auto shadow-2xl sb-safe-bottom"
               initial={{ y: '100%' }}
               animate={{ y: 0 }}
               exit={{ y: '100%' }}

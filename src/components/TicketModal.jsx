@@ -17,7 +17,7 @@ export default function TicketModal({ ticket, onClose }) {
         exit={{ opacity: 0 }}
         onClick={onClose}
       />
-      <div className="relative w-full max-w-[430px] flex items-center justify-center p-5">
+      <div className="relative w-full max-w-[430px] flex items-center justify-center p-5 sb-safe-bottom">
         <motion.div
           initial={{ y: 60, rotateX: -75, opacity: 0, scale: 0.92 }}
           animate={{ y: 0, rotateX: 0, opacity: 1, scale: 1 }}

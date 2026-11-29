@@ -1,3 +1,4 @@
+import 'leaflet/dist/leaflet.css'
 import { useEffect, useRef, useState } from 'react'
 import L from 'leaflet'
 import { useStore, sessionStats } from '../store'
@@ -21,7 +22,9 @@ export default function MapView({ onSelectSpot }) {
       maxZoom: 19,
     }).addTo(m)
     setMap(m)
-    return () => m.remove()
+    window.__sbResizeHandler = () => m.invalidateSize()
+    window.addEventListener('resize', window.__sbResizeHandler)
+    return () => { window.removeEventListener('resize', window.__sbResizeHandler); m.remove() }
   }, [])
 
   useEffect(() => {

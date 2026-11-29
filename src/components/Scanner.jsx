@@ -7,7 +7,7 @@ import VerifiedStampSvg from './vectors/VerifiedStampSvg'
 
 export default function Scanner({ onClose }) {
   const scanning = useRef(false)
-  const [camError, setCamError] = useState(false)
+  const [camError, setCamError] = useState(null)
   const [manual, setManual] = useState('')
   const [result, setResult] = useState(null)
   const [errorMsg, setErrorMsg] = useState(null)
@@ -42,7 +42,10 @@ export default function Scanner({ onClose }) {
           if (mounted) doVerify(decoded)
         },
         () => {},
-      ).catch(() => {
+      ).then(() => {
+        const v = document.querySelector('#sb-reader video')
+        if (v) { v.setAttribute('playsinline', 'true'); v.setAttribute('muted', 'true'); v.playsInline = true; v.muted = true }
+      }).catch(() => {
         if (mounted) setCamError(true)
       })
     } catch {
@@ -100,7 +103,7 @@ export default function Scanner({ onClose }) {
           ) : (
             <div className="text-center text-white/70 px-4">
               <CameraOff size={34} className="mx-auto mb-2" />
-              <p className="text-sm mb-4">Kamera tidak tersedia. Masukkan kode kupon manual.</p>
+              <p className="text-sm mb-4">{camError}</p>
             </div>
           )}
 

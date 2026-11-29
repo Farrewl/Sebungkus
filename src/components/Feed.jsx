@@ -17,7 +17,7 @@ export default function Feed({ onTicket, onOpen, loc }) {
   const { sessions } = useStore()
   const list = sessions.filter((s) => s.status !== 'closed')
   if (loc) list.sort((a, b) => dist(loc.lat, loc.lng, a.lat, a.lng) - dist(loc.lat, loc.lng, b.lat, b.lng))
-  else list.sort((a, b) => new Date(a.date + ' ' + a.time) - new Date(b.date + ' ' + b.time))
+  else list.sort((a, b) => new Date(`${a.date}T${a.time}:00+07:00`).getTime() - new Date(`${b.date}T${b.time}:00+07:00`).getTime())
 
   return (
     <motion.div variants={cardVariants} initial="hidden" animate="visible" className="pt-1">

@@ -1,19 +1,19 @@
-import { useState } from 'react'
+import { lazy, Suspense, useState } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { useStore, sessionStats } from './store'
 import { useLocation } from './hooks/useLocation'
 import SebungkusBrandMark from './components/vectors/SebungkusBrandMark'
 import { Ticket as TicketIcon } from 'lucide-react'
-import MapView from './components/MapView'
+const MapView = lazy(() => import('./components/MapView'))
 import Feed from './components/Feed'
 import BottomSheet from './components/BottomSheet'
 import TicketModal from './components/TicketModal'
-import OrganizerModal from './components/OrganizerModal'
-import Scanner from './components/Scanner'
+const OrganizerModal = lazy(() => import('./components/OrganizerModal'))
+const Scanner = lazy(() => import('./components/Scanner'))
 
 const fmtCount = (n) => n.toLocaleString('id-ID')
 
-export default function App() {
+function MainApp() {
   const { sessions, tickets, organizer, online } = useStore()
   const { loc, asking, error: locError, ask } = useLocation()
   const [sheet, setSheet] = useState(null) // { spotId, sessionId }
@@ -30,10 +30,10 @@ export default function App() {
   const openSpot = (sessionId) => setSheet({ sessionId })
 
   return (
-    <div className="min-h-screen bg-alabaster flex justify-center">
-      <div className="w-full max-w-[430px] min-h-screen bg-alabaster relative shadow-[0_0_48px_rgba(28,25,23,0.06)]">
+    <div className="min-h-[100dvh] bg-alabaster flex justify-center">
+      <div className="w-full max-w-[430px] min-h-[100dvh] bg-alabaster relative shadow-[0_0_48px_rgba(28,25,23,0.06)]">
         {/* Header */}
-        <header className="sticky top-0 z-30 bg-alabaster/90 backdrop-blur-md border-b border-border/70">
+        <header className="sticky top-0 z-30 bg-alabaster/90 backdrop-blur-md border-b border-border/70 pt-[env(safe-area-inset-top)]">
           <div className="px-5 pt-4 pb-3 flex items-center justify-between">
             <div>
               <div className="flex items-center gap-2">
@@ -108,7 +108,9 @@ export default function App() {
 
         {/* Map */}
         <div className="mx-5 mt-4 rounded-2xl overflow-hidden border border-border shadow-sm isolate">
-          <MapView onSelectSpot={(sessionId) => sessionId && openSpot(sessionId)} />
+          <Suspense fallback={<div className="h-[300px] animate-pulse rounded-xl bg-stone/10" />}>
+            <MapView onSelectSpot={(sessionId) => sessionId && openSpot(sessionId)} />
+          </Suspense>
         </div>
 
         {/* List */}
@@ -164,19 +166,31 @@ export default function App() {
           {ticket && <TicketModal ticket={ticket} onClose={() => setTicket(null)} />}
         </AnimatePresence>
 
-        <OrganizerModal
-          open={orgOpen}
-          onClose={() => setOrgOpen(false)}
-          onScan={() => {
-            setOrgOpen(false)
-            setScanning(true)
-          }}
-        />
+        <Suspense fallback={null}>
+          <OrganizerModal
+            open={orgOpen}
+            onClose={() => setOrgOpen(false)}
+            onScan={() => {
+              setOrgOpen(false)
+              setScanning(true)
+            }}
+          />
+        </Suspense>
 
         <AnimatePresence>
-          {scanning && <Scanner onClose={() => { setScanning(false); setOrgOpen(true) }} />}
+          {scanning && (
+            <Suspense fallback={null}>
+              <Scanner onClose={() => { setScanning(false); setOrgOpen(true) }} />
+            </Suspense>
+          )}
         </AnimatePresence>
       </div>
     </div>
   )
+}
+
+
+export default function App() {
+  if (!import.meta.env.VITE_SUPABASE_URL) return <div className='p-10 text-kunyit font-bold'>Supabase URL belum diset.</div>;
+  return <MainApp />
 }
