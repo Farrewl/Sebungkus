@@ -11,6 +11,7 @@ const MapView = lazy(() => import('./components/MapView'))
 import Feed from './components/Feed'
 import BottomSheet from './components/BottomSheet'
 import TicketModal from './components/TicketModal'
+import UpdateBanner from './components/UpdateBanner'
 const OrganizerModal = lazy(() => import('./components/OrganizerModal'))
 const Scanner = lazy(() => import('./components/Scanner'))
 const InstallSheet = lazy(() => import('./components/InstallSheet'))
@@ -44,6 +45,7 @@ function MainApp() {
 
   return (
     <div className="min-h-[100dvh] bg-alabaster overflow-x-hidden">
+      <UpdateBanner />
       {/* Header */}
       <header className="sticky top-0 z-30 bg-alabaster/90 backdrop-blur-md border-b border-border/70 pt-[env(safe-area-inset-top)]">
         <div className="mx-auto w-full max-w-[430px] md:max-w-2xl lg:max-w-6xl px-5 lg:px-6 pt-4 pb-3 flex items-center justify-between gap-2">
@@ -52,7 +54,6 @@ function MainApp() {
               <SebungkusBrandMark size={32} />
               <h1 className="text-lg font-extrabold text-ink tracking-tight">Sebungkus</h1>
             </div>
-            <p className="text-[11px] text-stone mt-0.5">Jamah komunitas gratis</p>
           </div>
           <div className="flex items-center gap-1.5 shrink-0">
             {!online && (
@@ -112,7 +113,7 @@ function MainApp() {
                   {fmtCount(totalRemaining)} porsi siap dibagikan
                 </div>
                 <div className="text-[11px] text-stone">
-                  {liveSessions.length} lokasi sedang buka · tanpa login
+                  {liveSessions.length} lokasi sedang buka
                 </div>
               </div>
             </motion.div>

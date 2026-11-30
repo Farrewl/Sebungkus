@@ -196,12 +196,10 @@ export async function createSession(data) {
 }
 
 export async function setSessionStatus(id, status) {
-  const { error } = await supabase.from('meal_sessions').update({ status }).eq('id', id)
+  // Mutasi status lewat RPC: server memverifikasi owner dan merilis no-show saat ditutup.
+  const { data, error } = await supabase.rpc('update_session_status', { p_session_id: id, p_status: status })
   if (error) return { ok: false, message: error.message }
-  // Tutup sesi: rilis kupon yang tidak diambil supaya porsi tidak hangus.
-  if (status === 'closed') {
-    await supabase.rpc('release_expired_reservations', { p_session_id: id })
-  }
+  if (data?.error) return { ok: false, message: data.error }
   await refresh()
   return { ok: true }
 }

@@ -1,5 +1,5 @@
 const CACHE = 'sebungkus-v3'
-const SHELL = ['/', '/index.html', '/manifest.webmanifest', '/icon.svg']
+const SHELL = ['/', '/index.html', '/manifest.webmanifest', '/icon.svg', '/version.json']
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)))
@@ -17,29 +17,31 @@ self.addEventListener('fetch', (e) => {
   const url = new URL(req.url)
   if (url.origin !== location.origin) return
 
-  // Navigasi: network-first supaya deploy baru langsung terlihat; fallback cache saat offline.
-  if (req.mode === 'navigate') {
+  // Network-first untuk index.html dan version.json
+  if (req.mode === 'navigate' || url.pathname.endsWith('version.json')) {
     e.respondWith(
       fetch(req)
-        .then((res) => {
-          if (res.ok) caches.open(CACHE).then((c) => c.put('/index.html', res.clone()))
-          return res
-        })
-        .catch(() => caches.match('/index.html').then((r) => r || caches.match('/'))),
-    )
-    return
-  }
-
-  // Aset: cache-first, revalidate di latar belakang.
-  e.respondWith(
-    caches.match(req).then((cached) => {
-      const network = fetch(req)
         .then((res) => {
           if (res.ok) caches.open(CACHE).then((c) => c.put(req, res.clone()))
           return res
         })
-        .catch(() => cached)
+        .catch(() => caches.match(req).then((r) => r || caches.match('/'))),
+    )
+    return
+  }
+
+  // Aset lain: Cache-first
+  e.respondWith(
+    caches.match(req).then((cached) => {
+      const network = fetch(req).then((res) => {
+        if (res.ok) caches.open(CACHE).then((c) => c.put(req, res.clone()))
+        return res
+      })
       return cached || network
     }),
   )
+})
+
+self.addEventListener('message', (e) => {
+  if (e.data?.type === 'SKIP_WAITING') self.skipWaiting()
 })

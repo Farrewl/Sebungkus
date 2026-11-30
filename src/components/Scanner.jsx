@@ -37,7 +37,14 @@ export default function Scanner({ onClose }) {
       qr = new Html5Qrcode('sb-reader', { verbose: false })
       qr.start(
         { facingMode: 'environment' },
-        { fps: 10, qrbox: { width: 230, height: 230 } },
+        {
+          fps: 10,
+          aspectRatio: 1.0,
+          qrbox: (vw, vh) => {
+            const size = Math.floor(Math.min(vw, vh) * 0.72)
+            return { width: size, height: size }
+          },
+        },
         (decoded) => {
           if (mounted) doVerify(decoded)
         },
@@ -89,11 +96,16 @@ export default function Scanner({ onClose }) {
         {/* Viewport */}
         <div className="flex-1 flex flex-col items-center justify-center p-6 bg-alabaster/60">
           {!camError ? (
-            <div className="relative w-[260px] h-[260px] bg-card rounded-2xl border-2 border-border shadow-md overflow-hidden p-3">
-              <div id="sb-reader" className="w-full h-full rounded-xl overflow-hidden [&_video]:object-cover" />
+            <div className="relative aspect-square w-full max-w-[300px] mx-auto overflow-hidden rounded-2xl bg-stone-900 border border-border shadow-lg">
+              <div id="sb-reader" className="sb-qr-reader w-full h-full" />
               
-              {/* Tactile viewfinder frame corners */}
-              <div className="pointer-events-none absolute inset-3 border border-pandan/30 rounded-xl" />
+              {/* Sudut viewfinder di atas feed full-bleed */}
+              <div className="pointer-events-none absolute inset-0 z-10">
+                <span className="sb-viewfinder-corner top-left" />
+                <span className="sb-viewfinder-corner top-right" />
+                <span className="sb-viewfinder-corner bottom-left" />
+                <span className="sb-viewfinder-corner bottom-right" />
+              </div>
             </div>
           ) : (
             <div className="text-center text-stone px-4 py-8 bg-card rounded-2xl border border-border w-full">

@@ -83,10 +83,9 @@ export default function MapView({ loc, onSelectSpot }) {
         if (s) onSelectSpot(s.id)
         map.flyTo([spot.lat, spot.lng], 16, { duration: 1 })
       })
-      marker.bindPopup(
-        `<div class="sb-popup"><strong>${spot.name}</strong><br>${s ? s.title : '—'}<br>Sisa: ${remaining} porsi</div>`,
-        { className: 'sb-popup', direction: 'top', offset: [0, -12] },
-      )
+      const esc = (txt) => String(txt || '').replace(/[&<>"']/g, (m) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[m]))
+      const popupHtml = `<div class="sb-popup"><strong>${esc(spot.name)}</strong><br>${s ? esc(s.title) : '—'}<br>Sisa: ${remaining} porsi</div>`
+      marker.bindPopup(popupHtml, { className: 'sb-popup', direction: 'top', offset: [0, -12] })
     })
   }, [sessions, spots, map, onSelectSpot])
 

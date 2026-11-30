@@ -54,6 +54,13 @@ create table if not exists public.meal_sessions (
     qr_quota >= 0 and walkin_quota >= 0
     and qr_remaining >= 0 and walkin_remaining >= 0
     and qr_redeemed >= 0 and walkin_served >= 0
+    and qr_quota + walkin_quota > 0
+  ),
+  constraint meal_sessions_text_len check (
+    char_length(title) between 1 and 120 and
+    char_length(coalesce(menu,'')) <= 240 and
+    char_length(coalesce(venue,'')) <= 120 and
+    char_length(address) between 1 and 240
   )
 );
 
@@ -203,7 +210,9 @@ begin
   perform set_config('app.rpc_guard','1',true);
 
   v_device := nullif(trim(coalesce(p_device_token_hash,'')), '');
-  if v_device is null then return json_build_object('error','Perangkat tidak dikenali. Muat ulang halaman.'); end if;
+  if v_device is null or char_length(v_device) < 32 or char_length(v_device) > 128 then
+    return json_build_object('error','Perangkat tidak dikenali.');
+  end if;
 
   select qr_remaining, status into v_qr_remaining, v_status
   from public.meal_sessions where id = p_session_id for update;
@@ -325,13 +334,14 @@ create or replace function public.record_walkin_claim(
 returns json
 language plpgsql
 security definer
-set search_path = public
+set search_path = public, extensions
 as $$
 declare
   v_owner uuid;
   v_remaining int;
 begin
   perform set_config('app.rpc_guard','1',true);
+  if p_delta not in (-1, 1) then return json_build_object('error','Delta tidak valid.'); end if;
   select organizer_id into v_owner from public.meal_sessions where id = p_session_id for update;
   if not found then return json_build_object('error','Sesi tidak ditemukan.'); end if;
   if auth.uid() is null or auth.uid() <> v_owner then return json_build_object('error','Bukan sesi milikmu.'); end if;
@@ -363,7 +373,7 @@ create or replace function public.release_expired_reservations(p_session_id uuid
 returns integer
 language plpgsql
 security definer
-set search_path = public
+set search_path = public, extensions
 as $$
 declare
   v_owner uuid;
@@ -474,3 +484,28 @@ cross join (values
 where o.verified = true
   and not exists (select 1 from public.meal_sessions ms where ms.organizer_id = o.id and ms.title = v.title)
 on conflict do nothing;
+
+-- =====================================================================
+-- 7c. RPC: UPDATE STATUS SESI (organizer)
+-- =====================================================================
+create or replace function public.update_session_status(p_session_id uuid, p_status text)
+returns json language plpgsql security definer set search_path = public, extensions as $$
+declare v_owner uuid; begin
+  select organizer_id into v_owner from public.meal_sessions where id = p_session_id;
+  if not found then return json_build_object('error','Sesi tidak ditemukan.'); end if;
+  if auth.uid() is null or auth.uid() <> v_owner then return json_build_object('error','Bukan sesi milikmu.'); end if;
+  if p_status not in ('scheduled','confirmed_h1','live','closed') then return json_build_object('error','Status tidak valid.'); end if;
+  if p_status = 'closed' then perform public.release_expired_reservations(p_session_id); end if;
+  update public.meal_sessions set status = p_status where id = p_session_id;
+  return json_build_object('ok', true);
+end; $$;
+revoke all on function public.update_session_status(uuid, text) from public;
+grant execute on function public.update_session_status(uuid, text) to authenticated;
+
+-- Idempotent constraints update
+alter table public.organizers drop constraint if exists organizers_name_len;
+alter table public.organizers add constraint organizers_name_len check (char_length(name) between 1 and 80);
+alter table public.meal_sessions drop constraint if exists meal_sessions_quota_check;
+alter table public.meal_sessions add constraint meal_sessions_quota_check check (qr_quota >= 0 and walkin_quota >= 0 and qr_remaining >= 0 and walkin_remaining >= 0 and qr_redeemed >= 0 and walkin_served >= 0 and qr_quota + walkin_quota > 0);
+alter table public.meal_sessions drop constraint if exists meal_sessions_text_len;
+alter table public.meal_sessions add constraint meal_sessions_text_len check (char_length(title) between 1 and 120 and char_length(coalesce(menu,'')) <= 240 and char_length(coalesce(venue,'')) <= 120 and char_length(address) between 1 and 240);
