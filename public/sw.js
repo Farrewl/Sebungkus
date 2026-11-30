@@ -1,4 +1,4 @@
-const CACHE = 'sebungkus-v2'
+const CACHE = 'sebungkus-v3'
 const SHELL = ['/', '/index.html', '/manifest.webmanifest', '/icon.svg']
 
 self.addEventListener('install', (e) => {

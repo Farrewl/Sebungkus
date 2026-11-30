@@ -29,11 +29,16 @@ export default function MapView({ loc, onSelectSpot }) {
     // Container berubah ukuran (resize, drawer, lazy load) wajib diberi tahu Leaflet.
     const invalidate = () => m.invalidateSize()
     window.addEventListener('resize', invalidate)
+    // Pindah breakpoint (mobile/tablet/desktop) mengubah tinggi peta; beri jeda layout.
+    const mq = window.matchMedia('(min-width: 1024px)')
+    const onBreakpoint = () => setTimeout(invalidate, 150)
+    mq.addEventListener('change', onBreakpoint)
     const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(invalidate) : null
     if (ro) ro.observe(mapRef.current)
 
     return () => {
       window.removeEventListener('resize', invalidate)
+      mq.removeEventListener('change', onBreakpoint)
       if (ro) ro.disconnect()
       m.remove()
     }
@@ -85,5 +90,5 @@ export default function MapView({ loc, onSelectSpot }) {
     })
   }, [sessions, spots, map, onSelectSpot])
 
-  return <div id="sb-map" className="w-full h-[300px]" ref={mapRef} />
+  return <div id="sb-map" className="w-full h-[300px] md:h-[360px] lg:h-[calc(100dvh-8rem)]" ref={mapRef} />
 }
