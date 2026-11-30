@@ -5,6 +5,7 @@ import TicketOrnamentSvg from './vectors/TicketOrnamentSvg'
 import VerifiedStampSvg from './vectors/VerifiedStampSvg'
 
 export default function TicketModal({ ticket, onClose }) {
+  const used = ticket.redeemed
   const s = getSession(ticket.sessionId)
 
   return (
@@ -41,7 +42,7 @@ export default function TicketModal({ ticket, onClose }) {
             </div>
 
             {/* body */}
-            <div className="bg-kunyit text-white px-5 py-4 rounded-t-2xl">
+            <div className={`${used ? 'bg-stone/80' : 'bg-kunyit'} text-white px-5 py-4 rounded-t-2xl transition-colors`}>
               <div className="flex items-center justify-between">
                 <span className="text-xs font-bold tracking-widest uppercase opacity-90">
                   Kupon Makan · Sebungkus
@@ -69,7 +70,21 @@ export default function TicketModal({ ticket, onClose }) {
 
             <div className="px-5 py-6 flex flex-col items-center">
               <div className="relative bg-card rounded-xl border border-border p-4 shadow-inner">
-                <QRCodeSVG value={ticket.payload || ticket.code} size={196} level="M" fgColor="#1C1917" bgColor="#FFFDF9" />
+                <QRCodeSVG
+                  value={ticket.payload || ticket.code}
+                  size={196}
+                  level="M"
+                  fgColor="#1C1917"
+                  bgColor="#FFFDF9"
+                  style={used ? { opacity: 0.1, filter: 'blur(1px)' } : {}}
+                />
+                {used && (
+                  <div className="absolute inset-0 flex items-center justify-center rotate-[-12deg]">
+                    <div className="border-4 border-ink/20 text-ink/40 font-black text-2xl px-4 py-2 rounded-xl uppercase tracking-tighter">
+                      Sudah Ditukar
+                    </div>
+                  </div>
+                )}
               </div>
               <div className="mt-4 flex items-center gap-2">
                 <span className="text-xs text-stone">Kode kupon</span>
@@ -78,15 +93,21 @@ export default function TicketModal({ ticket, onClose }) {
                 </span>
               </div>
 
-              <motion.div
-                initial={{ scale: 0.8, opacity: 0 }}
-                animate={{ scale: 1, opacity: 1 }}
-                transition={{ delay: 0.35, type: 'spring', stiffness: 300, damping: 18 }}
-                className="mt-4 flex items-center gap-2 bg-pandan/10 border border-pandan/25 text-pandan rounded-full px-3 py-1.5"
-              >
-                <VerifiedStampSvg size={18} animate />
-                <span className="text-xs font-bold">Siap Ditunjukkan ke Panitia</span>
-              </motion.div>
+              {used ? (
+                <div className="mt-4 flex items-center gap-2 bg-stone/10 border border-stone/25 text-stone rounded-full px-4 py-1.5">
+                  <span className="text-xs font-bold uppercase tracking-tight">Kupon Sudah Diproses</span>
+                </div>
+              ) : (
+                <motion.div
+                  initial={{ scale: 0.8, opacity: 0 }}
+                  animate={{ scale: 1, opacity: 1 }}
+                  transition={{ delay: 0.35, type: 'spring', stiffness: 300, damping: 18 }}
+                  className="mt-4 flex items-center gap-2 bg-pandan/10 border border-pandan/25 text-pandan rounded-full px-3 py-1.5"
+                >
+                  <VerifiedStampSvg size={18} animate />
+                  <span className="text-xs font-bold">Siap Ditunjukkan ke Panitia</span>
+                </motion.div>
+              )}
             </div>
 
             {/* perforation + stub */}

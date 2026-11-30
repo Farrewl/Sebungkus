@@ -301,8 +301,10 @@ function Dashboard({ onScan, initialTab, initialCreate }) {
   const [tab, setTab] = useState(initialTab || 'jadwal')
   const [creating, setCreating] = useState(Boolean(initialCreate))
 
-  const open = sessions.filter((s) => s.status !== 'closed')
-  const closed = sessions.filter((s) => s.status === 'closed')
+  // Isolasi multi-tenant: dashboard hanya menampilkan jadwal milik akun ini.
+  const mine = organizer.id ? sessions.filter((s) => s.organizerId === organizer.id) : []
+  const open = mine.filter((s) => s.status !== 'closed')
+  const closed = mine.filter((s) => s.status === 'closed')
 
   return (
     <div className="px-5 pb-8">
@@ -347,6 +349,22 @@ function Dashboard({ onScan, initialTab, initialCreate }) {
             )}
           </button>
           {creating && <CreateForm onDone={() => setCreating(false)} />}
+
+          {mine.length === 0 && !creating && (
+            <div className="text-center bg-alabaster border border-border rounded-2xl px-5 py-8 mb-3">
+              <EmptyPlateIllustration className="w-32 mx-auto mb-2" />
+              <p className="text-sm font-extrabold text-ink">Belum ada jadwal yang kamu buat</p>
+              <p className="text-xs text-stone mt-1 mb-4 leading-relaxed">
+                Mulai jadwal pembagian pertama. Warga akan melihatnya di peta setelah kamu buka sesi.
+              </p>
+              <button
+                onClick={() => setCreating(true)}
+                className="min-h-[46px] px-4 rounded-xl bg-kunyit text-white text-xs font-bold active:scale-95"
+              >
+                Buat Jadwal Pertama
+              </button>
+            </div>
+          )}
 
           {open.map((s) => {
             const { remaining, pctTotal } = sessionStats(s)

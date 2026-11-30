@@ -32,7 +32,9 @@ export default function SpotCard({ sessionId, onTicket, onOpen, loc }) {
   const { remaining, pctTotal } = sessionStats(s)
   const status = STATUS[s.status]
   const low = pctTotal <= 20 && s.status === 'live'
-  const activeTicket = store.tickets.find((t) => t.sessionId === s.id && ticketActive(t))
+  const anyTicket = store.tickets.find((t) => t.sessionId === s.id)
+  const activeTicket = anyTicket && ticketActive(anyTicket) ? anyTicket : null
+  const redeemedTicket = anyTicket?.redeemed ? anyTicket : null
 
   const handleClaim = async () => {
     if (claiming) return
@@ -92,32 +94,36 @@ export default function SpotCard({ sessionId, onTicket, onOpen, loc }) {
       )}
       <button
         onClick={handleClaim}
-        disabled={claiming || remaining <= 0 || (s.status !== 'live' && s.status !== 'confirmed_h1')}
-        className="w-full min-h-[48px] rounded-xl font-bold text-white bg-kunyit hover:bg-kunyit-deep disabled:bg-stone/30 disabled:text-white/50 shadow-md active:scale-[0.97] transition flex items-center justify-center"
+        disabled={claiming || remaining <= 0 || (s.status !== 'live' && s.status !== 'confirmed_h1') || redeemedTicket}
+        className={`w-full min-h-[48px] rounded-xl font-bold text-white ${redeemedTicket ? 'bg-stone/50 cursor-default' : 'bg-kunyit hover:bg-kunyit-deep'} disabled:bg-stone/30 disabled:text-white/50 shadow-md active:scale-[0.97] transition flex items-center justify-center`}
       >
-        <AnimatePresence mode="wait" initial={false}>
-          <motion.span
-            key={claiming ? 'loading' : activeTicket ? 'view' : remaining <= 0 ? 'empty' : 'claim'}
-            initial={{ opacity: 0, y: 6 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -6 }}
-            transition={{ duration: 0.18 }}
-            className="flex items-center gap-2"
-          >
-            {claiming ? (
-              <>
-                <LoaderCircle size={18} className="animate-spin" />
-                Menyiapkan kupon...
-              </>
-            ) : activeTicket ? (
-              'Lihat Kupon Saya'
-            ) : remaining <= 0 ? (
-              'Stok Habis'
-            ) : (
-              'Ambil Kupon Makan'
-            )}
-          </motion.span>
-        </AnimatePresence>
+        {redeemedTicket ? (
+          'Kupon Sudah Digunakan (1 Kupon/Perangkat)'
+        ) : (
+          <AnimatePresence mode="wait" initial={false}>
+            <motion.span
+              key={claiming ? 'loading' : activeTicket ? 'view' : remaining <= 0 ? 'empty' : 'claim'}
+              initial={{ opacity: 0, y: 6 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -6 }}
+              transition={{ duration: 0.18 }}
+              className="flex items-center gap-2"
+            >
+              {claiming ? (
+                <>
+                  <LoaderCircle size={18} className="animate-spin" />
+                  Menyiapkan kupon...
+                </>
+              ) : activeTicket ? (
+                'Lihat Kupon Saya'
+              ) : remaining <= 0 ? (
+                'Stok Habis'
+              ) : (
+                'Ambil Kupon Makan'
+              )}
+            </motion.span>
+          </AnimatePresence>
+        )}
       </button>
       <p className="text-[11px] text-stone mt-2">{s.address}</p>
     </motion.div>

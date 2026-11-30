@@ -19,7 +19,9 @@ export default function BottomSheet({ data, onClose, onTicket, onOpen }) {
 
   if (!spot || !focus) return null
   const { remaining, pctTotal, remainingQR, remainingWalkin } = sessionStats(focus)
-  const activeTicket = store.tickets.find((t) => t.sessionId === focus.id && ticketActive(t))
+  const anyTicket = store.tickets.find((t) => t.sessionId === focus.id)
+  const activeTicket = anyTicket && ticketActive(anyTicket) ? anyTicket : null
+  const redeemedTicket = anyTicket?.redeemed ? anyTicket : null
   const low = pctTotal <= 20 && focus.status === 'live'
   const canClaim = remaining > 0 && (focus.status === 'live' || focus.status === 'confirmed_h1')
 
@@ -107,17 +109,23 @@ export default function BottomSheet({ data, onClose, onTicket, onOpen }) {
                 </div>
               </div>
 
-              <button
-                onClick={handleClaim}
-                disabled={!canClaim && !activeTicket}
-                className="w-full min-h-[48px] rounded-xl font-bold text-white bg-kunyit hover:bg-kunyit-deep disabled:bg-stone/30 disabled:text-white/50 shadow-md active:scale-[0.97] transition"
-              >
-                {activeTicket
-                  ? 'Lihat Kupon Saya'
-                  : !canClaim
-                    ? 'Stok Habis / Belum Buka'
-                    : 'Ambil Kupon Makan'}
-              </button>
+              {redeemedTicket ? (
+                <div className="text-sm font-bold text-stone text-center py-3 bg-alabaster rounded-xl">
+                  Kupon Sudah Digunakan (1 Kupon / Perangkat)
+                </div>
+              ) : (
+                <button
+                  onClick={handleClaim}
+                  disabled={!canClaim && !activeTicket}
+                  className="w-full min-h-[48px] rounded-xl font-bold text-white bg-kunyit hover:bg-kunyit-deep disabled:bg-stone/30 disabled:text-white/50 shadow-md active:scale-[0.97] transition"
+                >
+                  {activeTicket
+                    ? 'Lihat Kupon Saya'
+                    : !canClaim
+                      ? 'Stok Habis / Belum Buka'
+                      : 'Ambil Kupon Makan'}
+                </button>
+              )}
               <p className="text-[11px] text-stone mt-2 text-center">
                 Tanpa login. Cukup tunjukkan kupon QR di lokasi.
               </p>

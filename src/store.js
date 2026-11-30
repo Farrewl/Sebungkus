@@ -3,7 +3,7 @@ import { useEffect, useReducer } from 'react'
 import { supabase } from './lib/supabase'
 
 const KEY = 'sebungkus:v3'
-const EMPTY = { sessions: [], tickets: [], organizer: { name: '', isLoggedIn: false }, online: false }
+const EMPTY = { sessions: [], tickets: [], organizer: { id: '', name: '', isLoggedIn: false }, online: false }
 
 function load() {
   try {
@@ -32,13 +32,24 @@ export function subscribe(listener) {
   return () => { window.removeEventListener('storage', onStorage); listeners.delete(listener) }
 }
 
+function readCookie(name) {
+  try {
+    const m = document.cookie.match(new RegExp('(^| )' + name + '=([^;]+)'))
+    return m ? decodeURIComponent(m[2]) : ''
+  } catch { return '' }
+}
+
 function deviceId() {
   let id = ''
   try { id = localStorage.getItem('sebungkus:device') || '' } catch {}
+  if (!id) { try { id = sessionStorage.getItem('sebungkus:device') || '' } catch {} }
+  if (!id) id = readCookie('sb_device')
   if (!id) {
     id = crypto.randomUUID()
-    try { localStorage.setItem('sebungkus:device', id) } catch {}
   }
+  try { localStorage.setItem('sebungkus:device', id) } catch {}
+  try { sessionStorage.setItem('sebungkus:device', id) } catch {}
+  try { document.cookie = `sb_device=${id}; path=/; max-age=31536000; SameSite=Lax` } catch {}
   return id
 }
 
@@ -82,17 +93,22 @@ async function syncTickets() {
   if (error || !Array.isArray(data)) return
 
   const byCode = new Map(data.map((r) => [r.code, r]))
-  const kept = []
-  for (const t of state.tickets) {
+  let changed = false
+  const updated = state.tickets.map((t) => {
     const row = byCode.get(t.code)
-    const dead =
-      !row ||
-      row.status !== 'active' ||
-      (row.status === 'active' && row.session_status === 'closed') ||
-      Date.now() / 1000 >= Number(row.expires_at)
-    if (!dead) kept.push(t)
+    if (!row) return t
+    const redeemed = row.status === 'redeemed'
+    const expired = row.status === 'expired_released' || Date.now() / 1000 >= Number(row.expires_at)
+    if (t.redeemed !== redeemed || t.expired !== expired) {
+      changed = true
+      return { ...t, redeemed, expired }
+    }
+    return t
+  })
+  if (changed) {
+    state = { ...state, tickets: updated }
+    save()
   }
-  if (kept.length !== state.tickets.length) state = { ...state, tickets: kept }
 }
 
 export function deriveSpots(sessions) {
@@ -116,7 +132,7 @@ export function useStore() {
     const { data: authSub } = supabase.auth.onAuthStateChange((_e, session) => {
       if (session) syncOrganizer(session)
       else {
-        state = { ...state, organizer: { name: '', isLoggedIn: false } }
+        state = { ...state, organizer: { id: '', name: '', isLoggedIn: false } }
         save()
       }
     })
@@ -143,11 +159,11 @@ async function syncOrganizer(session) {
     // Profil belum ada (akun lama / trigger belum jalan): buat idempoten sebelum bisa membuat sesi.
     const name = session.user.user_metadata?.name || session.user.email || 'Penyelenggara'
     await supabase.from('organizers').upsert({ id: session.user.id, name }, { onConflict: 'id' })
-    state = { ...state, organizer: { name, isLoggedIn: true } }
+    state = { ...state, organizer: { id: session.user.id, name, isLoggedIn: true } }
     save()
     return
   }
-  state = { ...state, organizer: { name: data.name || session.user.email || '', isLoggedIn: true } }
+  state = { ...state, organizer: { id: session.user.id, name: data.name || session.user.email || '', isLoggedIn: true } }
   save()
 }
 
@@ -170,9 +186,19 @@ export function sessionStats(s) {
   return { remainingQR, remainingWalkin, remaining, pctTotal: Math.round((remaining / (s.totalPortions || 1)) * 100) }
 }
 
+// Dashboard hanya boleh menyentuh jadwal milik akun yang sedang login.
+export function ownsSession(id) {
+  const s = state.sessions.find((x) => x.id === id)
+  return Boolean(s && state.organizer.isLoggedIn && s.organizerId === state.organizer.id)
+}
+
+const DENIED = 'Akses ditolak: jadwal ini milik penyelenggara lain.'
+
 export async function createSession(data) {
   const { data: { user } } = await supabase.auth.getUser()
   if (!user) return { ok: false, message: 'Login penyelenggara diperlukan.' }
+  // Pastikan profil organizers ada sebelum insert (trigger bisa terlewat untuk akun lama).
+  await supabase.rpc('ensure_organizer_profile')
 
   // walkin_quota dihitung di sini: form tidak membawa walkinQuota, Number(undefined) = NaN -> null.
   const totalPortions = Math.floor(Number(data.totalPortions))
@@ -196,6 +222,7 @@ export async function createSession(data) {
 }
 
 export async function setSessionStatus(id, status) {
+  if (!ownsSession(id)) return { ok: false, message: DENIED }
   // Mutasi status lewat RPC: server memverifikasi owner dan merilis no-show saat ditutup.
   const { data, error } = await supabase.rpc('update_session_status', { p_session_id: id, p_status: status })
   if (error) return { ok: false, message: error.message }
@@ -241,6 +268,7 @@ export async function redeemTicket(code) {
 }
 
 export async function claimWalkIn(sessionId) {
+  if (!ownsSession(sessionId)) return { ok: false, message: DENIED }
   const { data, error } = await supabase.rpc('record_walkin_claim', { p_session_id: sessionId, p_delta: 1 })
   if (error) return { ok: false, message: error.message }
   if (data?.error) return { ok: false, message: data.error }
@@ -249,6 +277,7 @@ export async function claimWalkIn(sessionId) {
 }
 
 export async function undoWalkIn(sessionId) {
+  if (!ownsSession(sessionId)) return { ok: false, message: DENIED }
   const { data, error } = await supabase.rpc('record_walkin_claim', { p_session_id: sessionId, p_delta: -1 })
   if (error) return { ok: false, message: error.message }
   if (data?.error) return { ok: false, message: data.error }
@@ -257,6 +286,7 @@ export async function undoWalkIn(sessionId) {
 }
 
 export async function releaseNoShow(sessionId) {
+  if (!ownsSession(sessionId)) return { ok: false, message: DENIED }
   const { data, error } = await supabase.rpc('release_expired_reservations', { p_session_id: sessionId })
   if (error) return { ok: false, message: error.message }
   await refresh()
@@ -298,7 +328,7 @@ export async function organizerSignInWithGoogle(captchaToken) {
 
 export async function logoutOrganizer() {
   await supabase.auth.signOut()
-  state = { ...state, organizer: { name: '', isLoggedIn: false } }
+  state = { ...state, organizer: { id: '', name: '', isLoggedIn: false } }
   save()
 }
 

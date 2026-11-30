@@ -83,6 +83,12 @@ create index if not exists idx_res_session on public.reservations (session_id);
 create index if not exists idx_res_ticket on public.reservations (ticket_code);
 create index if not exists idx_res_device_session on public.reservations (device_token_hash, session_id);
 
+-- Kunci keras: 1 perangkat maksimal 1 kupon aktif/terpakai per sesi (tahan race condition).
+-- Catatan: bila ada data lama duplikat, bersihkan dulu sebelum indeks ini bisa dibuat.
+create unique index if not exists reservations_one_claim_per_device_idx
+  on public.reservations (session_id, device_token_hash)
+  where status in ('active','redeemed');
+
 -- =====================================================================
 -- 2. AUTO-CREATE ORGANIZER ROW SAAT SIGNUP
 -- =====================================================================
@@ -133,8 +139,15 @@ drop policy if exists organizers_select_public on public.organizers;
 create policy organizers_select_public on public.organizers for select to anon, authenticated using (true);
 
 drop policy if exists organizers_write_self on public.organizers;
-create policy organizers_write_self on public.organizers for all to authenticated
+drop policy if exists organizers_insert_self on public.organizers;
+drop policy if exists organizers_update_self on public.organizers;
+drop policy if exists organizers_delete_self on public.organizers;
+create policy organizers_insert_self on public.organizers for insert to authenticated
+  with check (auth.uid() = id);
+create policy organizers_update_self on public.organizers for update to authenticated
   using (auth.uid() = id) with check (auth.uid() = id);
+create policy organizers_delete_self on public.organizers for delete to authenticated
+  using (auth.uid() = id);
 
 drop policy if exists meal_sessions_select_public on public.meal_sessions;
 create policy meal_sessions_select_public on public.meal_sessions for select to anon, authenticated using (true);
@@ -220,9 +233,11 @@ begin
   if v_status not in ('live','confirmed_h1') then return json_build_object('error','Sesi belum dibuka.'); end if;
   if v_qr_remaining <= 0 then return json_build_object('error','Kuota QR sudah habis.'); end if;
 
+  -- 1 perangkat = 1 kupon per sesi, termasuk setelah kupon di-scan (redeemed).
   if exists (select 1 from public.reservations
-             where session_id = p_session_id and device_token_hash = v_device and status = 'active') then
-    return json_build_object('error','Kamu sudah mengambil kupon untuk sesi ini.');
+             where session_id = p_session_id and device_token_hash = v_device
+               and status in ('active','redeemed')) then
+    return json_build_object('error','Perangkat ini sudah menggunakan jatah 1 kupon untuk sesi ini.');
   end if;
 
   update public.meal_sessions set qr_remaining = qr_remaining - 1
@@ -246,9 +261,15 @@ begin
   v_sig := encode(hmac(v_ticket_code || '.' || p_session_id::text || '.' || v_exp_epoch::text,
                                   public.qr_hmac_secret(), 'sha256'),'hex');
 
-  insert into public.reservations (session_id, ticket_code, hmac_signature, device_token_hash, status, expires_at)
-  values (p_session_id, v_ticket_code, v_sig, v_device, 'active', v_exp)
-  returning id into v_id;
+  begin
+    insert into public.reservations (session_id, ticket_code, hmac_signature, device_token_hash, status, expires_at)
+    values (p_session_id, v_ticket_code, v_sig, v_device, 'active', v_exp)
+    returning id into v_id;
+  exception when unique_violation then
+    -- Double-tap paralel dari perangkat yang sama: kembalikan kuota yang sudah dikurangi.
+    update public.meal_sessions set qr_remaining = qr_remaining + 1 where id = p_session_id;
+    return json_build_object('error','Perangkat ini sudah menggunakan jatah 1 kupon untuk sesi ini.');
+  end;
 
   return json_build_object('ok', true, 'ticket', json_build_object(
     'id', v_id,
@@ -293,7 +314,9 @@ begin
   if not found then return json_build_object('error','Kupon tidak ditemukan.'); end if;
 
   select organizer_id into v_owner from public.meal_sessions where id = v_res.session_id;
-  if auth.uid() is null or auth.uid() <> v_owner then return json_build_object('error','Bukan sesi milikmu.'); end if;
+  if auth.uid() is null or auth.uid() <> v_owner then
+    raise exception 'Akses ditolak: jadwal ini milik penyelenggara lain';
+  end if;
 
   -- Validasi tanda tangan bila pemindai mengirim payload QR lengkap.
   if coalesce(p_payload,'') <> '' then
@@ -344,7 +367,9 @@ begin
   if p_delta not in (-1, 1) then return json_build_object('error','Delta tidak valid.'); end if;
   select organizer_id into v_owner from public.meal_sessions where id = p_session_id for update;
   if not found then return json_build_object('error','Sesi tidak ditemukan.'); end if;
-  if auth.uid() is null or auth.uid() <> v_owner then return json_build_object('error','Bukan sesi milikmu.'); end if;
+  if auth.uid() is null or auth.uid() <> v_owner then
+    raise exception 'Akses ditolak: jadwal ini milik penyelenggara lain';
+  end if;
 
   if p_delta > 0 then
     update public.meal_sessions set walkin_remaining = walkin_remaining - 1, walkin_served = walkin_served + 1
@@ -389,8 +414,8 @@ begin
   if v_cutoff is null then return 0; end if;
 
   -- Owner (lewat aplikasi) atau pemanggil SQL langsung tanpa JWT (pg_cron).
-  if auth.role() is not null and auth.uid() is distinct from v_owner then
-    return 0;
+  if auth.role() is not null and (auth.uid() is null or auth.uid() is distinct from v_owner) then
+    raise exception 'Akses ditolak: jadwal ini milik penyelenggara lain';
   end if;
   if now() <= v_cutoff then return 0; end if;
 
@@ -493,7 +518,9 @@ returns json language plpgsql security definer set search_path = public, extensi
 declare v_owner uuid; begin
   select organizer_id into v_owner from public.meal_sessions where id = p_session_id;
   if not found then return json_build_object('error','Sesi tidak ditemukan.'); end if;
-  if auth.uid() is null or auth.uid() <> v_owner then return json_build_object('error','Bukan sesi milikmu.'); end if;
+  if auth.uid() is null or auth.uid() <> v_owner then
+    raise exception 'Akses ditolak: jadwal ini milik penyelenggara lain';
+  end if;
   if p_status not in ('scheduled','confirmed_h1','live','closed') then return json_build_object('error','Status tidak valid.'); end if;
   if p_status = 'closed' then perform public.release_expired_reservations(p_session_id); end if;
   update public.meal_sessions set status = p_status where id = p_session_id;
