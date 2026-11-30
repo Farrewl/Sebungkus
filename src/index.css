@@ -83,7 +83,7 @@ body {
 .sb-viewfinder-corner.top-right { top: 0; right: 0; border-top: 4px solid #15803D; border-right: 4px solid #15803D; border-radius: 0 4px 0 0; }
 .sb-viewfinder-corner.bottom-left { bottom: 0; left: 0; border-bottom: 4px solid #15803D; border-left: 4px solid #15803D; border-radius: 0 0 0 4px; }
 .sb-viewfinder-corner.bottom-right { bottom: 0; right: 0; border-bottom: 4px solid #15803D; border-right: 4px solid #15803D; border-radius: 0 0 4px 0; }
-.sb-viewfinder-corner.animate { animation: sb-corner 2s ease-in-out infinite; }
+/* static clean viewfinder corner */
 .sb-viewfinder-corner.animate:nth-of-type(2) { animation-delay: 0.6s; }
 .sb-viewfinder-corner.animate:nth-of-type(3) { animation-delay: 1.2s; }
 .sb-viewfinder-corner.animate:nth-of-type(4) { animation-delay: 1.8s; }
@@ -97,7 +97,7 @@ body {
   0% { transform: translateX(-120%) skewX(-18deg); }
   60%, 100% { transform: translateX(220%) skewX(-18deg); }
 }
-.sb-shimmer { animation: sb-shimmer 2.8s ease-in-out infinite; }
+.sb-shimmer { animation: sb-shimmer 1.6s ease-out 1 forwards; }
 
 .sb-popup .leaflet-popup-content-wrapper { border-radius: 12px; padding: 0; box-shadow: 0 4px 12px rgba(0,0,0,0.1); }
 .sb-popup .leaflet-popup-content { margin: 12px 16px; line-height: 1.4; font-size: 13px; color: #1c1917; }

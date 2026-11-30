@@ -37,7 +37,7 @@ export default function Scanner({ onClose }) {
       qr = new Html5Qrcode('sb-reader', { verbose: false })
       qr.start(
         { facingMode: 'environment' },
-        { fps: 10, qrbox: { width: 220, height: 220 } },
+        { fps: 10, qrbox: { width: 230, height: 230 } },
         (decoded) => {
           if (mounted) doVerify(decoded)
         },
@@ -48,14 +48,14 @@ export default function Scanner({ onClose }) {
       }).catch((err) => {
         if (!mounted) return
         const n = err?.name || ''
-        if (n === 'NotAllowedError') setCamError('Izin kamera ditolak. Gunakan input kode di bawah.')
-        else if (n === 'NotFoundError') setCamError('Kamera tidak ditemukan. Gunakan input kode di bawah.')
-        else if (n === 'NotReadableError') setCamError('Kamera sedang dipakai aplikasi lain. Gunakan input kode di bawah.')
-        else if (!window.isSecureContext) setCamError('Kamera butuh HTTPS. Gunakan input kode di bawah.')
-        else setCamError('Kamera tidak tersedia. Gunakan input kode di bawah.')
+        if (n === 'NotAllowedError') setCamError('Izin kamera ditolak. Masukkan kode manual di bawah.')
+        else if (n === 'NotFoundError') setCamError('Kamera tidak ditemukan. Masukkan kode manual di bawah.')
+        else if (n === 'NotReadableError') setCamError('Kamera dipakai aplikasi lain. Masukkan kode manual di bawah.')
+        else if (!window.isSecureContext) setCamError('Kamera butuh HTTPS. Masukkan kode manual di bawah.')
+        else setCamError('Kamera tidak tersedia. Masukkan kode manual di bawah.')
       })
     } catch {
-      if (mounted) setCamError('Kamera tidak bisa dimulai. Gunakan input kode di bawah.')
+      if (mounted) setCamError('Kamera tidak bisa dimulai. Masukkan kode manual di bawah.')
     }
     return () => {
       mounted = false
@@ -68,99 +68,89 @@ export default function Scanner({ onClose }) {
   }, [camError])
 
   return (
-    <div className="fixed inset-0 z-50 flex justify-center">
-      <div className="absolute inset-0 bg-ink/90" onClick={onClose} />
-      <div className="relative w-full max-w-[430px] flex flex-col">
-        <div className="flex items-center justify-between px-5 py-4">
+    <div className="fixed inset-0 z-50 flex justify-center bg-ink/85 backdrop-blur-sm">
+      <div className="relative w-full max-w-[430px] flex flex-col bg-card rounded-t-3xl sm:rounded-3xl mt-auto sm:my-auto sm:max-h-[88dvh] overflow-hidden shadow-2xl sb-safe-bottom">
+        
+        {/* Header */}
+        <div className="px-5 py-4 border-b border-border flex items-center justify-between bg-alabaster">
           <div>
-            <h2 className="text-white text-lg font-extrabold">Pindai Kupon QR</h2>
-            <p className="text-white/60 text-xs">Arahkan kamera ke kupon warga</p>
+            <h2 className="text-base font-extrabold text-ink">Pindai Kupon QR</h2>
+            <p className="text-xs text-stone">Arahkan kamera ke QR kupon warga</p>
           </div>
           <button
             onClick={onClose}
             aria-label="Tutup scanner"
-            className="w-11 h-11 rounded-full bg-white/10 text-white flex items-center justify-center active:scale-95"
+            className="w-10 h-10 rounded-full bg-card border border-border text-stone flex items-center justify-center active:scale-95"
           >
-            <X size={20} />
+            <X size={18} />
           </button>
         </div>
 
-        <div className="flex-1 flex flex-col items-center justify-center px-5 pb-6">
+        {/* Viewport */}
+        <div className="flex-1 flex flex-col items-center justify-center p-6 bg-alabaster/60">
           {!camError ? (
-            <div className="relative w-[270px] h-[270px]">
-              <div id="sb-reader" className="w-full h-full rounded-2xl overflow-hidden [&_video]:object-cover" />
-              {/* scanline pulse */}
-              <motion.div
-                className="pointer-events-none absolute inset-x-0 h-20 z-10"
-                style={{
-                  background: 'linear-gradient(to bottom, transparent, rgba(21,128,61,0.22), transparent)',
-                }}
-                animate={{ y: [-80, 270] }}
-                transition={{ duration: 2.6, repeat: Infinity, ease: 'linear' }}
-              />
-              {/* corner bracket viewfinder */}
-              <div className="pointer-events-none absolute inset-0">
-                <span className="sb-viewfinder-corner top-left animate" />
-                <span className="sb-viewfinder-corner top-right animate" />
-                <span className="sb-viewfinder-corner bottom-left animate" />
-                <span className="sb-viewfinder-corner bottom-right animate" />
-              </div>
+            <div className="relative w-[260px] h-[260px] bg-card rounded-2xl border-2 border-border shadow-md overflow-hidden p-3">
+              <div id="sb-reader" className="w-full h-full rounded-xl overflow-hidden [&_video]:object-cover" />
+              
+              {/* Tactile viewfinder frame corners */}
+              <div className="pointer-events-none absolute inset-3 border border-pandan/30 rounded-xl" />
             </div>
           ) : (
-            <div className="text-center text-white/70 px-4">
-              <CameraOff size={34} className="mx-auto mb-2" />
-              <p className="text-sm mb-4">{camError}</p>
+            <div className="text-center text-stone px-4 py-8 bg-card rounded-2xl border border-border w-full">
+              <CameraOff size={32} className="mx-auto mb-2 text-kunyit" />
+              <p className="text-xs text-ink font-bold mb-1">Kamera Tidak Aktif</p>
+              <p className="text-xs text-stone">{camError}</p>
             </div>
           )}
 
+          {/* Manual input fallback */}
           <div className="w-full mt-6">
+            <label className="block text-xs font-bold text-stone mb-1.5">Atau masukkan kode kupon manual</label>
             <div className="flex gap-2">
               <input
                 value={manual}
                 onChange={(e) => setManual(e.target.value)}
-                placeholder="Tempel kode kupon (SBG-...)"
-                className="flex-1 min-h-[48px] rounded-xl bg-white/10 border border-white/20 text-white placeholder:text-white/40 px-4 font-mono tracking-widest uppercase"
+                placeholder="SBG-XXXX"
+                className="flex-1 min-h-[46px] rounded-xl bg-card border border-border text-ink placeholder:text-stone/50 px-4 font-mono tracking-widest uppercase text-sm outline-none focus:border-pandan"
               />
               <button
                 onClick={() => manual.trim() && doVerify(manual)}
-                className="min-h-[48px] px-4 rounded-xl bg-pandan text-white font-bold active:scale-95"
+                className="min-h-[46px] px-4 rounded-xl bg-pandan text-white text-xs font-bold active:scale-95 shadow-sm"
               >
                 Verifikasi
               </button>
             </div>
             {errorMsg && (
-              <div className="mt-3 text-xs text-center bg-white/10 border border-white/15 rounded-lg px-3 py-2 text-white/80">
+              <div className="mt-3 text-xs text-center bg-kunyit/10 border border-kunyit/20 rounded-xl p-2.5 text-kunyit font-bold">
                 {errorMsg}
               </div>
             )}
           </div>
         </div>
 
+        {/* Success Stamp Overlay */}
         <AnimatePresence>
           {result && result.ok && (
             <motion.div
-              className="absolute inset-0 flex items-center justify-center"
+              className="absolute inset-0 bg-ink/80 backdrop-blur-sm flex flex-col items-center justify-center p-6 z-50 text-center"
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
             >
               <motion.div
-                className="absolute w-40 h-40 rounded-full bg-pandan/70"
-                initial={{ scale: 0 }}
-                animate={{ scale: 3 }}
-                transition={{ duration: 0.6, ease: 'easeOut' }}
-              />
-              <motion.div
-                className="relative z-10"
-                initial={{ scale: 0, rotate: -30 }}
-                animate={{ scale: 1, rotate: 0 }}
-                transition={{ type: 'spring', stiffness: 300, damping: 16, delay: 0.15 }}
+                initial={{ scale: 0.6, rotate: -15, opacity: 0 }}
+                animate={{ scale: 1, rotate: 0, opacity: 1 }}
+                transition={{ type: 'spring', stiffness: 320, damping: 20 }}
+                className="bg-card border border-border rounded-3xl p-6 shadow-2xl max-w-[280px] w-full flex flex-col items-center"
               >
-                <VerifiedStampSvg size={96} animate />
+                <VerifiedStampSvg size={84} animate />
+                <h3 className="text-base font-extrabold text-ink mt-3">Kupon Berhasil Ditukar</h3>
+                <p className="text-xs text-stone mt-1">Porsi tercatat untuk warga.</p>
               </motion.div>
             </motion.div>
           )}
         </AnimatePresence>
+
       </div>
     </div>
   )

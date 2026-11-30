@@ -26,14 +26,17 @@ export default function TicketModal({ ticket, onClose }) {
           className="w-full"
         >
           <div className="relative overflow-hidden bg-card border border-border rounded-2xl shadow-2xl">
-            {/* holographic warm shimmer */}
+            {/* holographic warm shimmer - runs once on open */}
             <div className="pointer-events-none absolute inset-0 z-10 overflow-hidden rounded-2xl">
-              <div
-                className="sb-shimmer absolute inset-y-0 w-1/3"
+              <motion.div
+                className="absolute inset-y-0 w-1/2 pointer-events-none"
                 style={{
                   background:
-                    'linear-gradient(105deg, transparent 20%, rgba(217,93,36,0.09) 45%, rgba(255,255,255,0.5) 50%, rgba(21,128,61,0.07) 55%, transparent 80%)',
+                    'linear-gradient(105deg, transparent 20%, rgba(217,93,36,0.15) 45%, rgba(255,255,255,0.7) 50%, rgba(21,128,61,0.12) 55%, transparent 80%)',
                 }}
+                initial={{ x: '-120%', skewX: -18 }}
+                animate={{ x: '250%', skewX: -18 }}
+                transition={{ duration: 1.4, ease: [0.16, 1, 0.3, 1], delay: 0.15 }}
               />
             </div>
 
