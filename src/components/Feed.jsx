@@ -33,9 +33,6 @@ export default function Feed({ onTicket, onOpen, loc }) {
         <h2 className="text-sm font-extrabold text-ink">
           Jamah Terdekat({list.length})
         </h2>
-        <span className="text-[13px] font-bold text-pandan tabular-nums">
-          {fmt(total)} porsi
-        </span>
       </div>
 
       <motion.div variants={cardVariants} initial="hidden" animate="visible">

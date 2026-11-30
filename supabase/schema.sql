@@ -10,7 +10,7 @@ create extension if not exists pgcrypto with schema extensions;
 create or replace function public.qr_hmac_secret()
 returns text language sql immutable
 set search_path = public, extensions
-as $$ select 'GANTI_DENGAN_STRING_RAHASIA_PANJANG_MU' $$;
+as $$ select '8zhILpXwESsVT0QYbdkGQ3Rribyi8Zji3Qd2lr/ElQk=' $$;
 
 -- Secret tidak boleh dibaca siapapun lewat SQL/RPC.
 revoke all on function public.qr_hmac_secret() from public, anon, authenticated;
