@@ -126,9 +126,6 @@ export default function BottomSheet({ data, onClose, onTicket, onOpen }) {
                       : 'Ambil Kupon Makan'}
                 </button>
               )}
-              <p className="text-[11px] text-stone mt-2 text-center">
-                Tanpa login. Cukup tunjukkan kupon QR di lokasi.
-              </p>
             </motion.div>
 
             {sessions.filter((s) => s.id !== focus.id).length > 0 && (
