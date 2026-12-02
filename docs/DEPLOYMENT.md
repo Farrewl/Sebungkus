@@ -6,14 +6,11 @@ Total waktu kurang lebih 20 menit. Tidak perlu kartu kredit.
 1. Masuk https://supabase.com, buat **New project** (free tier).
 2. Tunggu database siap (1-2 menit).
 3. Buka **SQL Editor** -> **New query**.
-4. Buka `supabase/schema.sql`, ganti baris:
-   ```sql
-   select 'GANTI_DENGAN_STRING_RAHASIA_PANJANG_MU'
-   ```
-   dengan string acak milikmu. Buat dengan:
+4. Buka `supabase/schema.sql`. Secret HMAC kupon ada di tabel private `public.app_secrets` (baris `insert into public.app_secrets ... ('qr_hmac_secret', ...)`). Ganti nilai itu dengan milikmu sebelum menjalankan skrip:
    ```bash
    openssl rand -hex 32
    ```
+   Tabel ini tanpa policy RLS dan hanya bisa dibaca fungsi `SECURITY DEFINER`, jadi secret tidak pernah ikut ke frontend.
 5. Tempel seluruh isi file, klik **Run**. Skrip aman dijalankan ulang.
 6. Buka **Project Settings -> API**, salin:
    - `Project URL`
@@ -30,7 +27,9 @@ Isi `.env`:
 ```
 VITE_SUPABASE_URL=https://xxxx.supabase.co
 VITE_SUPABASE_ANON_KEY=eyJhbGciOi...
+VITE_SITE_URL=https://sebungkus.vercel.app
 ```
+`VITE_SITE_URL` opsional: dipakai sebagai `redirectTo` login Google dan link konfirmasi email. Saat dev di localhost, nilainya diabaikan supaya kamu tetap kembali ke `http://localhost:5173`.
 Lalu:
 ```bash
 npm run dev
@@ -43,12 +42,30 @@ Buka http://localhost:5173.
 3. Kalau project memakai konfirmasi email, cek inbox lalu masuk.
 4. Profil di tabel `organizers` dibuat otomatis oleh trigger `handle_new_organizer`.
 
-### (Opsional) Login via Google
+### Login via Google
+Domain produksi kanonis Sebungkus adalah **https://sebungkus.vercel.app**. Semua tautan balik autentikasi harus mengarah ke sana.
+
 1. Buka **Authentication -> Providers** di Supabase, aktifkan **Google**, masukkan Client ID + Client Secret dari **Google Cloud Console**.
 2. Di Google Cloud Console -> **OAuth consent screen**, tambahkan domain Vercel sebagai domain terpercaya.
-3. Di **Credentials -> OAuth 2.0 Client IDs**, tambahkan redirect URI: `https://<project>.supabase.co/auth/v1/callback` dan `https://<domain-vercel>/`.
-4. Supabase **Authentication -> URL Configuration**, tambahkan `https://<domain-vercel>/**` ke **Redirect URLs**.
-5. Untuk captcha: isi `VITE_TURNSTILE_SITE_KEY` di Vercel, aktifkan **Turnstile** di **Authentication -> Protection** Supabase, lalu simpan site key + secret-nya.
+3. Di **Credentials -> OAuth 2.0 Client IDs**, isi **Authorized redirect URIs** (hanya ini yang diizinkan Google, bukan domain aplikasi):
+   - `https://<project>.supabase.co/auth/v1/callback`
+4. Supabase **Authentication -> URL Configuration**:
+   - **Site URL**: `https://sebungkus.vercel.app` (tanpa trailing slash, tanpa path).
+   - **Redirect URLs**:
+     - `https://sebungkus.vercel.app/**`
+     - `http://localhost:5173/**`
+   - Jangan memakai wildcard `https://*.vercel.app/**` di produksi. Domain preview boleh ditambahkan sementara saat mengetes, lalu dihapus.
+5. Set `VITE_SITE_URL=https://sebungkus.vercel.app` di Environment Variables Vercel (Production dan Preview). Ini yang dipakai kode sebagai `redirectTo`.
+6. Untuk captcha email/password: isi `VITE_TURNSTILE_SITE_KEY` di Vercel, aktifkan **Turnstile** di **Authentication -> Protection** Supabase, lalu simpan site key + secret-nya. Turnstile tidak berlaku untuk alur OAuth Google.
+
+#### Gejala: login selalu kembali ke domain lama
+Kalau setelah login Google browser mendarat di domain lain (misal `sebungkus-<akun>.vercel.app` padahal kamu membuka `sebungkus.vercel.app`), penyebabnya hampir selalu konfigurasi, bukan kode:
+
+1. `redirectTo` yang dikirim aplikasi tidak ada di daftar **Redirect URLs**, sehingga Supabase menolaknya dan jatuh ke **Site URL**. Kalau Site URL masih berisi domain lama, di situlah pengguna mendarat.
+2. Site URL dan Redirect URLs tidak konsisten (satu memakai domain lama, satu domain baru).
+3. Domain lama dipertahankan sebagai alias produksi di Vercel, jadi masih bisa diakses langsung.
+
+Perbaikan: samakan Site URL + Redirect URLs dengan domain kanonis, set `VITE_SITE_URL`, deploy ulang. `vercel.json` juga mengalihkan host deployment lama ke domain kanonis dengan 307, tetapi redirect host **tidak** memperbaiki Site URL di Supabase — keduanya harus benar.
 
 ## 4. Deploy ke Vercel
 1. Push repo ke GitHub.
@@ -61,6 +78,7 @@ Buka http://localhost:5173.
    - `VITE_SUPABASE_URL`
    - `VITE_SUPABASE_ANON_KEY`
    - `VITE_TURNSTILE_SITE_KEY` (opsional, isi jika mau centang captcha di login/daftar)
+   - `VITE_SITE_URL` = `https://sebungkus.vercel.app` (wajib untuk produksi agar OAuth kembali ke domain kanonis)
 5. **Deploy**. `vercel.json` sudah mengarahkan semua rute ke `index.html`, jadi refresh tidak 404.
 
 ## 5. Pasang di Ponsel
@@ -73,6 +91,8 @@ Buka http://localhost:5173.
 - [ ] Klaim porsi berhasil; klaim kedua di perangkat yang sama ditolak.
 - [ ] Kupon tampil, kode bisa disalin, dan tetap terlihat saat offline.
 - [ ] Penyelenggara bisa mendaftar, membuat sesi, memindai kupon.
+- [ ] Login Google dari domain produksi mendarat di domain produksi.
+- [ ] Membuka host deployment lama teralihkan ke `https://sebungkus.vercel.app`.
 - [ ] Stok berubah di dua perangkat sekaligus (uji Realtime).
 - [ ] Tidak ada emoji Unicode di repo.
 

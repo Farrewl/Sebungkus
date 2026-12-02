@@ -95,9 +95,9 @@ function AuthForm() {
   const googleLogin = async () => {
     setErr(null)
     setBusy(true)
-    const res = await organizerSignInWithGoogle(captchaToken)
+    const res = await organizerSignInWithGoogle()
     setBusy(false)
-    if (!res.ok) setErr(res.message)
+    if (!res.ok) setErr(res.message || 'Gagal masuk dengan Google. Periksa koneksi lalu coba lagi.')
   }
 
   return (

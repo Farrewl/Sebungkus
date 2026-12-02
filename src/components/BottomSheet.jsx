@@ -15,7 +15,7 @@ export default function BottomSheet({ data, onClose, onTicket, onOpen }) {
   const store = useStore()
   const focus = getSession(data.sessionId)
   const spot = focus ? { name: focus.venue, address: focus.address, lat: focus.lat, lng: focus.lng } : null
-  const sessions = focus ? store.sessions.filter((s) => s.lat === focus.lat && s.lng === focus.lng && !sessionEnded(s)) : []
+  const sessions = focus ? store.openSessions.filter((s) => s.lat === focus.lat && s.lng === focus.lng) : []
 
   if (!spot || !focus) return null
   const { remaining, pctTotal, remainingQR, remainingWalkin } = sessionStats(focus)

@@ -709,7 +709,11 @@ declare
   v_total int := 0;
 begin
   -- Loop semua sesi non-closed dengan ends_at <= now(), pakai skip locked agar dua eksekusi cron tidak bentrok.
-  for v_session in select id from public.meal_sessions where status != 'closed' and ends_at is not null and now() >= ends_at loop
+  for v_session in
+    select id from public.meal_sessions
+    where status != 'closed' and ends_at is not null and now() >= ends_at
+    for update skip locked
+  loop
     v_result := public.close_session_internal(v_session.id, 'auto_timeout');
     v_total := v_total + 1;
   end loop;
@@ -901,3 +905,16 @@ alter table public.meal_sessions add constraint meal_sessions_text_len check (ch
 update public.meal_sessions set ends_at = (date || ' ' || time)::timestamp at time zone 'Asia/Jakarta' + interval '3 hours'
 where ends_at is null;
 alter table public.meal_sessions alter column ends_at set not null;
+
+-- RPC tipis untuk klien: menutup sesi kedaluwarsa lewat jalur yang sama dengan cron.
+-- Aman untuk anon karena hanya menjalankan aturan deterministik (ends_at <= now()).
+revoke all on function public.close_expired_sessions() from public, anon, authenticated;
+
+create or replace function public.sweep_expired_sessions()
+returns integer language plpgsql security definer set search_path = public, extensions as $$
+begin
+  return public.close_expired_sessions();
+end; $$;
+
+revoke all on function public.sweep_expired_sessions() from public, anon, authenticated;
+grant execute on function public.sweep_expired_sessions() to anon, authenticated;

@@ -7,7 +7,7 @@ Mobile-first, bisa di-install sebagai PWA, dan berjalan tanpa server sendiri: **
 ## Mulai Cepat
 ```bash
 npm install
-cp .env.example .env     # isi VITE_SUPABASE_URL + VITE_SUPABASE_ANON_KEY
+cp .env.example .env     # isi VITE_SUPABASE_URL + VITE_SUPABASE_ANON_KEY (+ VITE_SITE_URL)
 npm run dev              # http://localhost:5173
 ```
 

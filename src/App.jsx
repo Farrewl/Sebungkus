@@ -19,7 +19,7 @@ const InstallSheet = lazy(() => import('./components/InstallSheet'))
 const fmtCount = (n) => n.toLocaleString('id-ID')
 
 function MainApp() {
-  const { sessions, tickets, organizer, online } = useStore()
+  const { liveSessions, openSessions, tickets, organizer, online } = useStore()
   const { loc, asking, error: locError, ask } = useLocation()
   const { install, standalone } = usePWA()
   const [sheet, setSheet] = useState(null) // { sessionId }
@@ -34,7 +34,6 @@ function MainApp() {
   const openFromMap = useCallback((sessionId) => { if (sessionId) setSheet({ sessionId }) }, [])
 
   const activeTickets = tickets.filter(ticketActive)
-  const liveSessions = sessions.filter((s) => s.status === 'live')
   const totalRemaining = liveSessions.reduce((a, s) => a + sessionStats(s).remaining, 0)
   const myTicket = activeTickets[0]
 
@@ -103,17 +102,22 @@ function MainApp() {
               animate={{ opacity: 1, y: 0 }}
               className="mx-5 lg:mx-0 mt-4 lg:mt-0 bg-card border border-border rounded-2xl px-4 py-3 flex items-center gap-3"
             >
-              <motion.span
-                animate={{ scale: [1, 1.35, 1], opacity: [1, 0.6, 1] }}
-                transition={{ duration: 1.8, repeat: Infinity, ease: 'easeInOut' }}
-                className="w-2.5 h-2.5 rounded-full bg-pandan"
-              />
+              {liveSessions.length > 0 ? (
+                <motion.span
+                  animate={{ scale: [1, 1.35, 1], opacity: [1, 0.6, 1] }}
+                  transition={{ duration: 1.8, repeat: Infinity, ease: 'easeInOut' }}
+                  className="w-2.5 h-2.5 rounded-full bg-pandan"
+                />
+              ) : (
+                <span className="w-2.5 h-2.5 rounded-full bg-stone" />
+              )}
               <div className="flex-1">
                 <div className="text-sm font-extrabold text-ink tabular-nums">
                   {fmtCount(totalRemaining)} porsi siap dibagikan
                 </div>
                 <div className="text-[11px] text-stone">
                   {liveSessions.length} lokasi sedang buka
+                  {liveSessions.length === 0 && openSessions.length > 0 ? ` · ${openSessions.length} jadwal akan datang` : ''}
                 </div>
               </div>
             </motion.div>

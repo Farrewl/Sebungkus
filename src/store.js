@@ -1,6 +1,9 @@
 // Sebungkus — Full Supabase store (serverless).
 import { useEffect, useReducer } from 'react'
 import { supabase } from './lib/supabase'
+import { getAuthRedirectUrl } from './lib/siteUrl'
+import { sessionEndMs, isSessionOpen, selectOpenSessions } from './lib/sessionWindow'
+export { sessionEndMs, isSessionOpen, selectOpenSessions }
 
 const KEY = 'sebungkus:v3'
 const EMPTY = { sessions: [], tickets: [], organizer: { id: '', name: '', isLoggedIn: false }, online: false }
@@ -136,12 +139,20 @@ export function useStore() {
   const [, force] = useReducer((x) => x + 1, 0)
   useEffect(() => {
     const unsub = subscribe(() => force((x) => x + 1))
-    refresh()
+    const ticker = setInterval(() => emit(), 30000)
+    sweepExpiredSessions().then(() => refresh())
+    let lastSweep = Date.now()
     supabase.auth.getSession().then(({ data }) => {
       if (data.session) syncOrganizer(data.session)
     })
-    const { data: authSub } = supabase.auth.onAuthStateChange((_e, session) => {
-      if (session) syncOrganizer(session)
+    const { data: authSub } = supabase.auth.onAuthStateChange((event, session) => {
+      if (session) {
+        syncOrganizer(session)
+        // Bersihkan hash URL (access_token) agar link tetap rapi setelah login OAuth.
+        if (event === 'SIGNED_IN' && (window.location.hash || window.location.href.includes('#'))) {
+          window.history.replaceState(null, '', window.location.pathname + window.location.search)
+        }
+      }
       else {
         state = { ...state, organizer: { id: '', name: '', isLoggedIn: false } }
         save()
@@ -153,15 +164,28 @@ export function useStore() {
         .on('postgres_changes', { event: '*', schema: 'public', table: 'meal_sessions' }, () => refresh())
         .subscribe()
     }
-    const onVis = () => { if (document.visibilityState === 'visible') refresh() }
-    document.addEventListener('visibilitychange', onVis)
+    const onVisDb = () => { 
+      if (document.visibilityState === 'visible') {
+        emit()
+        refresh()
+        if (Date.now() - lastSweep > 60000) {
+          lastSweep = Date.now()
+          sweepExpiredSessions().then(() => refresh())
+        }
+      } 
+    }
+    document.addEventListener('visibilitychange', onVisDb)
     return () => {
       unsub()
+      clearInterval(ticker)
       authSub.subscription.unsubscribe()
-      document.removeEventListener('visibilitychange', onVis)
+      document.removeEventListener('visibilitychange', onVisDb)
     }
   }, [])
-  return { ...state, spots: deriveSpots(state.sessions), sessionEnded, ticketActive, fmtWIB, nowServer }
+  const nowMs = Date.now() + (clockOffset * 1000)
+  const openSessions = selectOpenSessions(state.sessions, nowMs)
+  const liveSessions = openSessions.filter(s => s.status === 'live')
+  return { ...state, spots: deriveSpots(openSessions), openSessions, liveSessions, sessionEnded, ticketActive, fmtWIB, nowServer }
 }
 
 async function syncOrganizer(session) {
@@ -190,10 +214,12 @@ export function ticketActive(t) {
   return true
 }
 
+
+
 // Sesi dianggap selesai di klien juga, tanpa menunggu cron.
 export function sessionEnded(s) {
   if (!s) return true
-  return s.status === 'closed' || (s.endsAt && nowServer() >= s.endsAt)
+  return !isSessionOpen(s, Date.now() + clockOffset * 1000)
 }
 
 // Input datetime-local ditafsirkan sebagai WIB (+07:00 eksplisit), bukan jam perangkat.
@@ -367,7 +393,11 @@ export async function organizerSignIn(email, password, captchaToken) {
 export async function organizerSignUp(email, password, name, captchaToken) {
   const { error } = await supabase.auth.signUp({
     email, password,
-    options: { data: { name }, ...(captchaToken ? { captchaToken } : {}) },
+    options: {
+      data: { name },
+      emailRedirectTo: getAuthRedirectUrl(),
+      ...(captchaToken ? { captchaToken } : {}),
+    },
   })
   if (error) return { ok: false, message: error.message }
   const { data } = await supabase.auth.getSession()
@@ -375,15 +405,17 @@ export async function organizerSignUp(email, password, name, captchaToken) {
   return { ok: true }
 }
 
-export async function organizerSignInWithGoogle(captchaToken) {
+export async function organizerSignInWithGoogle() {
   const { error } = await supabase.auth.signInWithOAuth({
     provider: 'google',
-    options: {
-      redirectTo: window.location.origin,
-      ...(captchaToken ? { captchaToken } : {}),
-    },
+    options: { redirectTo: getAuthRedirectUrl() },
   })
-  if (error) return { ok: false, message: error.message }
+  if (error) {
+    return {
+      ok: false,
+      message: error.message || 'Gagal masuk dengan Google. Periksa koneksi lalu coba lagi.',
+    }
+  }
   return { ok: true }
 }
 

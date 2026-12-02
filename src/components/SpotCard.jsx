@@ -31,7 +31,7 @@ export default function SpotCard({ sessionId, onTicket, onOpen, loc }) {
 
   const { remaining, pctTotal } = sessionStats(s)
   const ended = sessionEnded(s)
-  const status = ended ? { label: 'Selesai', color: 'bg-stone text-stone' } : STATUS[s.status]
+  const status = ended ? { label: 'Selesai', color: 'bg-stone text-white' } : STATUS[s.status]
   const low = pctTotal <= 20 && s.status === 'live'
   const anyTicket = store.tickets.find((t) => t.sessionId === s.id)
   const activeTicket = anyTicket && ticketActive(anyTicket) ? anyTicket : null
