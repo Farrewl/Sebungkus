@@ -5,7 +5,7 @@ import { useStore, sessionStats } from '../store'
 import { mapPinHtml } from './vectors/MapPinMarkerSvg'
 
 export default function MapView({ loc, onSelectSpot }) {
-  const { sessions, spots } = useStore()
+  const { sessions, spots, sessionEnded } = useStore()
   const mapRef = useRef(null)
   const groupRef = useRef(null)
   const userRef = useRef(null)
@@ -72,7 +72,7 @@ export default function MapView({ loc, onSelectSpot }) {
 
     spots.forEach((spot) => {
       const spotSessions = sessions.filter((x) => x.lat === spot.lat && x.lng === spot.lng)
-      const s = spotSessions.find((x) => x.status === 'live' || x.status === 'confirmed_h1')
+      const s = spotSessions.find((x) => !sessionEnded(x) && (x.status === 'live' || x.status === 'confirmed_h1'))
       const { remaining } = s ? sessionStats(s) : { remaining: 0 }
       const status = s ? s.status : 'closed'
       const marker = L.marker([spot.lat, spot.lng], {
@@ -84,7 +84,7 @@ export default function MapView({ loc, onSelectSpot }) {
         map.flyTo([spot.lat, spot.lng], 16, { duration: 1 })
       })
       const esc = (txt) => String(txt || '').replace(/[&<>"']/g, (m) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[m]))
-      const popupHtml = `<div class="sb-popup"><strong>${esc(spot.name)}</strong><br>${s ? esc(s.title) : '—'}<br>Sisa: ${remaining} porsi</div>`
+      const popupHtml = `<div class="sb-popup"><strong>${esc(spot.name)}</strong><br>${s ? esc(s.title) : 'Selesai'}<br>${s ? `Sisa: ${remaining} porsi` : 'Sesi sudah selesai'}</div>`
       marker.bindPopup(popupHtml, { className: 'sb-popup', direction: 'top', offset: [0, -12] })
     })
   }, [sessions, spots, map, onSelectSpot])

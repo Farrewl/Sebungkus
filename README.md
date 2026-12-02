@@ -36,4 +36,7 @@ npm run preview  # cek hasil build
 ```
 
 ## Keamanan Singkat
-`anon key` memang publik dan dilindungi RLS. Jangan pernah menaruh `service_role key` di frontend. Ganti string HMAC di `supabase/schema.sql` sebelum dipakai publik.
+`anon key` memang publik dan dilindungi RLS. Jangan pernah menaruh `service_role key` di frontend. Secret HMAC QR disimpan di tabel private `public.app_secrets` (tanpa policy RLS) dan tidak boleh ditulis di repo. Rotasi secret hanya saat tidak ada sesi live, karena kupon yang sudah terbit akan gagal verifikasi.
+
+## Peran AI (Disclosure STACK 2026)
+Fitur "waktu selesai sesi", hardening keamanan (RLS/RPC/audit), dan penyusunan skrip SQL pada rilis ini dikerjakan bersama asisten AI (Pi/Claude). Manusia tetap memutuskan desain, meninjau setiap perubahan, menjalankan migrasi di Supabase, dan menguji di perangkat. Kode yang belum diuji di perangkat nyata tidak diklaim selesai.

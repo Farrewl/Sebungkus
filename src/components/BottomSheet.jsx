@@ -1,6 +1,6 @@
 import { motion } from 'framer-motion'
 import { X } from 'lucide-react'
-import { useStore, getSession, sessionStats, claimTicket, ticketActive } from '../store'
+import { useStore, getSession, sessionStats, claimTicket, ticketActive, sessionEnded, fmtWIB } from '../store'
 import { RollNumber } from './RollNumber'
 import MealParcelIllustration from './vectors/MealParcelIllustration'
 
@@ -15,7 +15,7 @@ export default function BottomSheet({ data, onClose, onTicket, onOpen }) {
   const store = useStore()
   const focus = getSession(data.sessionId)
   const spot = focus ? { name: focus.venue, address: focus.address, lat: focus.lat, lng: focus.lng } : null
-  const sessions = focus ? store.sessions.filter((s) => s.lat === focus.lat && s.lng === focus.lng && s.status !== 'closed') : []
+  const sessions = focus ? store.sessions.filter((s) => s.lat === focus.lat && s.lng === focus.lng && !sessionEnded(s)) : []
 
   if (!spot || !focus) return null
   const { remaining, pctTotal, remainingQR, remainingWalkin } = sessionStats(focus)
@@ -23,7 +23,8 @@ export default function BottomSheet({ data, onClose, onTicket, onOpen }) {
   const activeTicket = anyTicket && ticketActive(anyTicket) ? anyTicket : null
   const redeemedTicket = anyTicket?.redeemed ? anyTicket : null
   const low = pctTotal <= 20 && focus.status === 'live'
-  const canClaim = remaining > 0 && (focus.status === 'live' || focus.status === 'confirmed_h1')
+  const ended = sessionEnded(focus)
+  const canClaim = !ended && remaining > 0 && (focus.status === 'live' || focus.status === 'confirmed_h1')
 
   const handleClaim = async () => {
     if (activeTicket) return onTicket(activeTicket)
@@ -121,7 +122,7 @@ export default function BottomSheet({ data, onClose, onTicket, onOpen }) {
                 >
                   {activeTicket
                     ? 'Lihat Kupon Saya'
-                    : !canClaim
+                    : ended ? 'Sesi sudah selesai' : !canClaim
                       ? 'Stok Habis / Belum Buka'
                       : 'Ambil Kupon Makan'}
                 </button>

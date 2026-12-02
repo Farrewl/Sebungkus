@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { LoaderCircle } from 'lucide-react'
-import { useStore, getSession, sessionStats, claimTicket, ticketActive } from '../store'
+import { useStore, getSession, sessionStats, claimTicket, ticketActive, sessionEnded, fmtWIB } from '../store'
 import { RollNumber } from './RollNumber'
 import { dist } from '../hooks/useLocation'
 import MealParcelIllustration from './vectors/MealParcelIllustration'
@@ -30,7 +30,8 @@ export default function SpotCard({ sessionId, onTicket, onOpen, loc }) {
   if (!s) return null
 
   const { remaining, pctTotal } = sessionStats(s)
-  const status = STATUS[s.status]
+  const ended = sessionEnded(s)
+  const status = ended ? { label: 'Selesai', color: 'bg-stone text-stone' } : STATUS[s.status]
   const low = pctTotal <= 20 && s.status === 'live'
   const anyTicket = store.tickets.find((t) => t.sessionId === s.id)
   const activeTicket = anyTicket && ticketActive(anyTicket) ? anyTicket : null
@@ -62,6 +63,7 @@ export default function SpotCard({ sessionId, onTicket, onOpen, loc }) {
           </div>
           <div className="min-w-0 flex-1">
             <div className="flex items-baseline gap-2 mb-1">
+          {ended && <span className="text-[10px] text-stone font-bold">Selesai pukul {fmtWIB(s.closedAt || s.endsAt)} WIB</span>}
               <h3 className="text-[1.05rem] font-bold text-ink leading-tight">{s.title}</h3>
               <span className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider ${status.color}`}>
                 {status.label}
@@ -94,7 +96,7 @@ export default function SpotCard({ sessionId, onTicket, onOpen, loc }) {
       )}
       <button
         onClick={handleClaim}
-        disabled={claiming || remaining <= 0 || (s.status !== 'live' && s.status !== 'confirmed_h1') || redeemedTicket}
+        disabled={claiming || ended || remaining <= 0 || (s.status !== 'live' && s.status !== 'confirmed_h1') || redeemedTicket}
         className={`w-full min-h-[48px] rounded-xl font-bold text-white ${redeemedTicket ? 'bg-stone/50 cursor-default' : 'bg-kunyit hover:bg-kunyit-deep'} disabled:bg-stone/30 disabled:text-white/50 shadow-md active:scale-[0.97] transition flex items-center justify-center`}
       >
         {redeemedTicket ? (
@@ -109,7 +111,7 @@ export default function SpotCard({ sessionId, onTicket, onOpen, loc }) {
               transition={{ duration: 0.18 }}
               className="flex items-center gap-2"
             >
-              {claiming ? (
+              {ended ? 'Sesi sudah selesai' : claiming ? (
                 <>
                   <LoaderCircle size={18} className="animate-spin" />
                   Menyiapkan kupon...

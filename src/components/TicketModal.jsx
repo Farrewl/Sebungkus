@@ -1,12 +1,18 @@
 import { motion } from 'framer-motion'
 import { QRCodeSVG } from 'qrcode.react'
-import { getSession } from '../store'
+import { MapPin } from 'lucide-react'
+import { getSession, useStore, sessionEnded, fmtWIB, nowServer } from '../store'
 import TicketOrnamentSvg from './vectors/TicketOrnamentSvg'
 import VerifiedStampSvg from './vectors/VerifiedStampSvg'
 
 export default function TicketModal({ ticket, onClose }) {
-  const used = ticket.redeemed
+  const { online } = useStore()
   const s = getSession(ticket.sessionId)
+  const used = ticket.redeemed
+  const ended = s ? sessionEnded(s) : Boolean(ticket.endsAt && nowServer() >= ticket.endsAt) || ticket.voided
+  const endsAt = s?.endsAt || ticket.endsAt
+  const nearEnd = !ended && endsAt && endsAt - nowServer() <= 600
+  const invalid = ended || ticket.voided
 
   return (
     <div className="fixed inset-0 z-50 flex justify-center">
@@ -47,22 +53,23 @@ export default function TicketModal({ ticket, onClose }) {
                 <span className="text-xs font-bold tracking-widest uppercase opacity-90">
                   Kupon Makan · Sebungkus
                 </span>
-                <span className="bg-white/20 rounded px-2 py-0.5 text-[11px] font-bold">
-                  1 Porsi
-                </span>
               </div>
               <h2 className="text-xl font-extrabold mt-1 leading-tight">
                 {s ? s.title : 'Jamah Komunitas'}
               </h2>
               {s && (
-                <div className="mt-0.5 flex items-center justify-between">
-                  <p className="text-xs opacity-90">{s.time} · {s.address}</p>
+                <div className="mt-1 flex items-center justify-between gap-3">
+                  <div className="min-w-0 flex-1">
+                    <p className="text-xs opacity-90 truncate">{s.time} · {s.address}</p>
+                  </div>
                   <a
                     href={`https://www.google.com/maps/search/?api=1&query=${s.lat},${s.lng}`}
-                    target="_blank" rel="noreferrer"
-                    className="text-[10px] font-bold underline bg-white/20 px-2 py-0.5 rounded ml-2 flex-shrink-0"
+                    target="_blank" rel="noopener noreferrer"
+                    aria-label="Petunjuk Arah"
+                    title="Petunjuk Arah"
+                    className="inline-flex items-center justify-center w-8 h-8 rounded-lg bg-white/15 hover:bg-white/25 active:scale-95 text-white shrink-0 transition"
                   >
-                    Petunjuk Arah
+                    <MapPin size={16} strokeWidth={2.2} />
                   </a>
                 </div>
               )}
@@ -76,12 +83,12 @@ export default function TicketModal({ ticket, onClose }) {
                   level="M"
                   fgColor="#1C1917"
                   bgColor="#FFFDF9"
-                  style={used ? { opacity: 0.1, filter: 'blur(1px)' } : {}}
+                  style={used || invalid ? { opacity: 0.1, filter: 'blur(1px)' } : {}}
                 />
-                {used && (
-                  <div className="absolute inset-0 flex items-center justify-center rotate-[-12deg]">
-                    <div className="border-4 border-ink/20 text-ink/40 font-black text-2xl px-4 py-2 rounded-xl uppercase tracking-tighter">
-                      Sudah Ditukar
+                {(used || invalid) && (
+                  <div className="absolute inset-0 flex items-center justify-center p-3 text-center">
+                    <div className="border-4 border-ink/20 text-ink/50 font-black text-lg leading-tight px-3 py-2 rounded-xl uppercase tracking-tight">
+                      {invalid ? 'Acara Telah Selesai, Kupon Tidak Berlaku' : 'Sudah Ditukar'}
                     </div>
                   </div>
                 )}
@@ -92,8 +99,25 @@ export default function TicketModal({ ticket, onClose }) {
                   {ticket.code}
                 </span>
               </div>
+              <p className="text-[11px] text-stone mt-2">
+                Berlaku sampai {fmtWIB(endsAt)} WIB
+              </p>
+              {nearEnd && (
+                <p className="mt-2 text-[11px] font-bold text-ochre bg-ochre/10 border border-ochre/30 rounded-lg px-3 py-1.5">
+                  Kupon segera berakhir, segera tunjukkan ke petugas.
+                </p>
+              )}
+              {!online && (
+                <p className="mt-2 text-[11px] text-stone text-center leading-relaxed">
+                  Mode offline: status kupon dipastikan saat dipindai petugas.
+                </p>
+              )}
 
-              {used ? (
+              {invalid ? (
+                <div className="mt-4 flex items-center gap-2 bg-stone/10 border border-stone/25 text-stone rounded-full px-4 py-1.5">
+                  <span className="text-xs font-bold uppercase tracking-tight">Acara Selesai — Kupon Tidak Berlaku</span>
+                </div>
+              ) : used ? (
                 <div className="mt-4 flex items-center gap-2 bg-stone/10 border border-stone/25 text-stone rounded-full px-4 py-1.5">
                   <span className="text-xs font-bold uppercase tracking-tight">Kupon Sudah Diproses</span>
                 </div>
@@ -116,7 +140,7 @@ export default function TicketModal({ ticket, onClose }) {
             </div>
             <div className="px-5 py-3 bg-alabaster rounded-b-2xl flex items-center justify-between">
               <span className="text-[11px] text-stone">
-                Kupon berlaku sekali · tunjukkan saat pengambilan
+                Kupon berlaku sekali sampai sesi berakhir
               </span>
               <button
                 onClick={onClose}

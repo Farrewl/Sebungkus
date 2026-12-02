@@ -5,14 +5,18 @@ import { supabase } from './lib/supabase'
 const KEY = 'sebungkus:v3'
 const EMPTY = { sessions: [], tickets: [], organizer: { id: '', name: '', isLoggedIn: false }, online: false }
 
+// Selisih jam perangkat vs server (detik). Server satu-satunya sumber kebenaran.
+let clockOffset = 0
+export function nowServer() { return Date.now() / 1000 + clockOffset }
+
 function load() {
   try {
     const raw = localStorage.getItem(KEY)
     if (raw) {
       const saved = { ...EMPTY, ...JSON.parse(raw), online: false }
-      // Kupon yang sudah ditukar/kedaluwarsa dibuang permanen dari perangkat.
+      // Kupon hangus/kedaluwarsa dibersihkan dari perangkat; kupon redeemed tetap sebagai riwayat.
       saved.tickets = (saved.tickets || []).filter(
-        (t) => !t.redeemed && !t.expired && (!t.expiresAt || Date.now() / 1000 < t.expiresAt),
+        (t) => !t.voided && !t.expired && (!t.expiresAt || nowServer() < t.expiresAt),
       )
       return saved
     }
@@ -70,10 +74,15 @@ function fromRow(r) {
     qrClaimed: Math.max(0, r.qr_quota - r.qr_remaining),
     qrRedeemed: r.qr_redeemed || 0, walkinServed: r.walkin_served || 0,
     cutoffMinutes: r.cutoff_minutes, createdAt: Date.parse(r.created_at),
+    endsAt: r.ends_at ? Date.parse(r.ends_at) / 1000 : null,
+    closedAt: r.closed_at ? Date.parse(r.closed_at) / 1000 : null,
+    closedReason: r.closed_reason || null,
   }
 }
 
 export async function refresh() {
+  const { data: st } = await supabase.rpc('server_time')
+  if (st) clockOffset = Date.parse(st) / 1000 - Date.now() / 1000
   const { data, error } = await supabase.from('meal_sessions').select('*').order('created_at', { ascending: false }).limit(100)
   if (error) {
     if (state.online) { state = { ...state, online: false }; emit() }
@@ -98,10 +107,12 @@ async function syncTickets() {
     const row = byCode.get(t.code)
     if (!row) return t
     const redeemed = row.status === 'redeemed'
-    const expired = row.status === 'expired_released' || Date.now() / 1000 >= Number(row.expires_at)
-    if (t.redeemed !== redeemed || t.expired !== expired) {
+    const voided = Boolean(row.voided)
+    const expired = row.status === 'expired_released' || nowServer() >= Number(row.expires_at)
+    const endsAt = row.ends_at ? Number(row.ends_at) : t.endsAt
+    if (t.redeemed !== redeemed || t.expired !== expired || t.voided !== voided || t.endsAt !== endsAt) {
       changed = true
-      return { ...t, redeemed, expired }
+      return { ...t, redeemed, expired, voided, endsAt }
     }
     return t
   })
@@ -150,7 +161,7 @@ export function useStore() {
       document.removeEventListener('visibilitychange', onVis)
     }
   }, [])
-  return { ...state, spots: deriveSpots(state.sessions) }
+  return { ...state, spots: deriveSpots(state.sessions), sessionEnded, ticketActive, fmtWIB, nowServer }
 }
 
 async function syncOrganizer(session) {
@@ -170,14 +181,31 @@ async function syncOrganizer(session) {
 export function getSession(id) { return state.sessions.find((s) => s.id === id) }
 
 export function ticketActive(t) {
-  if (!t || t.redeemed || t.expired) return false
-  if (t.expiresAt && Date.now() / 1000 > t.expiresAt) return false
+  if (!t || t.redeemed || t.expired || t.voided) return false
+  if (t.expiresAt && nowServer() > t.expiresAt) return false
   const s = state.sessions.find((x) => x.id === t.sessionId)
   if (!s) return true // sesi belum dimuat; serahkan ke syncTickets
   if (s.status === 'closed') return false
-  // Sesi lewat 6 jam dari jadwal = hangus walau organizer lupa menutup.
-  const end = new Date(`${s.date}T${s.time}:00+07:00`).getTime() + 6 * 60 * 60 * 1000
-  return Date.now() <= end
+  if (s.endsAt && nowServer() >= s.endsAt) return false
+  return true
+}
+
+// Sesi dianggap selesai di klien juga, tanpa menunggu cron.
+export function sessionEnded(s) {
+  if (!s) return true
+  return s.status === 'closed' || (s.endsAt && nowServer() >= s.endsAt)
+}
+
+// Input datetime-local ditafsirkan sebagai WIB (+07:00 eksplisit), bukan jam perangkat.
+export function wibLocalToIso(value) {
+  if (!value) return null
+  return new Date(`${value}:00+07:00`).toISOString()
+}
+
+export const WIB_TZ = 'Asia/Jakarta'
+export function fmtWIB(ts) {
+  if (!ts) return '--:--'
+  return new Intl.DateTimeFormat('id-ID', { hour: '2-digit', minute: '2-digit', hour12: false, timeZone: WIB_TZ }).format(new Date(ts * 1000))
 }
 export function sessionStats(s) {
   const remainingQR = s.qrRemaining ?? Math.max(0, s.qrQuota - s.qrClaimed)
@@ -194,31 +222,63 @@ export function ownsSession(id) {
 
 const DENIED = 'Akses ditolak: jadwal ini milik penyelenggara lain.'
 
+const ERROR_TEXT = {
+  SESSION_ENDED: 'Sesi sudah selesai.',
+  ALREADY_USED: 'Kupon sudah dipakai.',
+  TICKET_INVALID: 'Kupon tidak valid atau kedaluwarsa.',
+  LOGIN_REQUIRED: 'Login penyelenggara diperlukan.',
+}
+export function mapError(msg) {
+  const raw = String(msg || '')
+  for (const [code, text] of Object.entries(ERROR_TEXT)) {
+    if (raw.toUpperCase().includes(code)) return text
+  }
+  return raw || 'Terjadi kesalahan. Coba lagi.'
+}
+
 export async function createSession(data) {
   const { data: { user } } = await supabase.auth.getUser()
   if (!user) return { ok: false, message: 'Login penyelenggara diperlukan.' }
-  // Pastikan profil organizers ada sebelum insert (trigger bisa terlewat untuk akun lama).
   await supabase.rpc('ensure_organizer_profile')
 
-  // walkin_quota dihitung di sini: form tidak membawa walkinQuota, Number(undefined) = NaN -> null.
   const totalPortions = Math.floor(Number(data.totalPortions))
   const qrQuota = Math.floor(Number(data.qrQuota))
   if (!Number.isFinite(totalPortions) || totalPortions < 1)
     return { ok: false, message: 'Total porsi minimal 1.' }
   if (!Number.isFinite(qrQuota) || qrQuota < 0 || qrQuota > totalPortions)
     return { ok: false, message: 'Kuota QR harus antara 0 dan total porsi.' }
-  const walkinQuota = Math.max(0, totalPortions - qrQuota)
 
-  const { error } = await supabase.from('meal_sessions').insert({
-    organizer_id: user.id,
-    title: data.title, menu: data.food, venue: data.venue, address: data.address,
-    lat: Number(data.lat), lng: Number(data.lng), date: data.date, time: data.time,
-    qr_quota: qrQuota, qr_remaining: qrQuota,
-    walkin_quota: walkinQuota, walkin_remaining: walkinQuota,
+  const endsAt = wibLocalToIso(data.endsAt)
+  if (!endsAt) return { ok: false, message: 'Waktu selesai wajib diisi.' }
+
+  const { data: rpc, error } = await supabase.rpc('create_session', {
+    p_title: data.title, p_menu: data.food, p_venue: data.venue, p_address: data.address,
+    p_lat: Number(data.lat), p_lng: Number(data.lng),
+    p_date: data.date, p_time: data.time, p_ends_at: endsAt,
+    p_qr_quota: qrQuota, p_total_portions: totalPortions,
   })
-  if (error) return { ok: false, message: error.message }
+  if (error) return { ok: false, message: mapError(error.message) }
+  if (rpc?.error) return { ok: false, message: mapError(rpc.error) }
   await refresh()
   return { ok: true }
+}
+
+export async function extendSession(id, minutes) {
+  if (!ownsSession(id)) return { ok: false, message: DENIED }
+  const { data, error } = await supabase.rpc('extend_session', { p_session_id: id, p_minutes: minutes })
+  if (error) return { ok: false, message: mapError(error.message) }
+  if (data?.error) return { ok: false, message: mapError(data.error) }
+  await refresh()
+  return { ok: true }
+}
+
+export async function closeSessionNow(id) {
+  if (!ownsSession(id)) return { ok: false, message: DENIED }
+  const { data, error } = await supabase.rpc('close_session_now', { p_session_id: id })
+  if (error) return { ok: false, message: mapError(error.message) }
+  if (data?.error) return { ok: false, message: mapError(data.error) }
+  await refresh()
+  return { ok: true, recap: data }
 }
 
 export async function setSessionStatus(id, status) {
@@ -234,12 +294,13 @@ export async function setSessionStatus(id, status) {
 export async function claimTicket(sessionId) {
   const hash = await deviceHash()
   const { data, error } = await supabase.rpc('claim_portion', { p_session_id: sessionId, p_device_token_hash: hash })
-  if (error) return { ok: false, reason: error.message }
-  if (data?.error) return { ok: false, reason: data.error }
+  if (error) return { ok: false, reason: mapError(error.message) }
+  if (data?.error) return { ok: false, reason: mapError(data.error) }
   if (data?.ticket) {
     const ticket = {
       code: data.ticket.code, payload: data.ticket.payload, sessionId,
-      issuedAt: Date.now(), expiresAt: data.ticket.expiresAt, redeemed: false, expired: false,
+      issuedAt: Date.now(), expiresAt: data.ticket.expiresAt,
+      endsAt: data.ticket.endsAt || null, redeemed: false, expired: false, voided: false,
     }
     state.tickets.push(ticket)
     save()
@@ -259,8 +320,8 @@ export async function redeemTicket(code) {
     p_ticket_code: ticketCode,
     p_payload: isPayload ? raw : null,
   })
-  if (error) return { ok: false, message: error.message }
-  if (data?.error) return { ok: false, message: data.error }
+  if (error) return { ok: false, message: mapError(error.message), code: String(error.message || '').toUpperCase() }
+  if (data?.error) return { ok: false, message: mapError(data.error), code: String(data.error).toUpperCase() }
   const t = state.tickets.find((x) => x.code === ticketCode)
   if (t) { t.redeemed = true; save() }
   await refresh()
@@ -341,6 +402,7 @@ export function recapSession(id) {
     qrClaimed: s.qrClaimed, qrRedeemed: s.qrRedeemed, walkinServed: s.walkinServed,
     served: s.qrRedeemed + s.walkinServed,
     unclaimed: Math.max(0, s.qrClaimed - s.qrRedeemed),
+    voided: s.status === 'closed' ? Math.max(0, s.qrClaimed - s.qrRedeemed) : 0,
     remaining,
   }
 }

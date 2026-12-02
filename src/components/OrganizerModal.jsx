@@ -1,4 +1,4 @@
-import { useState, useCallback } from 'react'
+import { useState, useCallback, useEffect } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { X, ScanLine, Plus } from 'lucide-react'
 import {
@@ -8,12 +8,17 @@ import {
   createSession,
   setSessionStatus,
   claimWalkIn,
+  extendSession,
+  closeSessionNow,
   organizerSignIn,
   organizerSignUp,
   organizerSignInWithGoogle,
   releaseNoShow,
   logoutOrganizer,
   recapSession,
+  sessionEnded,
+  nowServer,
+  fmtWIB,
 } from '../store'
 import { RollNumber } from './RollNumber'
 import EmptyPlateIllustration from './vectors/EmptyPlateIllustration'
@@ -28,6 +33,17 @@ const STATUS_STYLE = {
   closed: 'bg-stone/10 text-stone border-stone/20',
 }
 const STATUS_TEXT = { scheduled: 'Terjadwal', confirmed_h1: 'Dikonfirmasi H-1', live: 'Live', closed: 'Selesai' }
+
+// Ubah epoch (detik) ke string datetime-local zona WIB (+07:00), bukan jam perangkat.
+function toWibInput(ts) {
+  const p = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Jakarta', year: 'numeric', month: '2-digit', day: '2-digit',
+    hour: '2-digit', minute: '2-digit', hour12: false,
+  }).formatToParts(new Date(ts))
+  const g = (t) => p.find((x) => x.type === t)?.value || ''
+  return `${g('year')}-${g('month')}-${g('day')}T${g('hour')}:${g('minute')}`
+}
+function startTs(date, time) { return new Date(`${date}T${time}:00+07:00`).getTime() }
 
 function exportRecap(recap, format) {
   const s = recap.session
@@ -141,6 +157,7 @@ function AuthForm() {
 }
 
 function CreateForm({ onDone }) {
+  const today = new Date().toISOString().slice(0, 10)
   const [form, setForm] = useState({
     title: '',
     food: '',
@@ -148,14 +165,39 @@ function CreateForm({ onDone }) {
     address: '',
     lat: -6.9175,
     lng: 107.6191,
-    date: new Date().toISOString().slice(0, 10),
+    date: today,
     time: '06:00',
     totalPortions: 40,
     qrQuota: 24,
   })
+  const [endsAt, setEndsAt] = useState(() => toWibInput(startTs(today, '06:00') + 2 * 3600 * 1000))
   const [gettingLoc, setGettingLoc] = useState(false)
   const [err, setErr] = useState(null)
-  const set = (k) => (e) => setForm({ ...form, [k]: e.target.value })
+  const [busy, setBusy] = useState(false)
+  const [endsAtTouched, setEndsAtTouched] = useState(false)
+
+  const set = (k) => (e) => {
+    const v = e.target.value
+    setForm((f) => ({ ...f, [k]: v }))
+    if ((k === 'date' || k === 'time') && !endsAtTouched) {
+      const nextDate = k === 'date' ? v : form.date
+      const nextTime = k === 'time' ? v : form.time
+      setEndsAt(toWibInput(startTs(nextDate, nextTime) + 2 * 3600 * 1000))
+    }
+  }
+
+  const start = startTs(form.date, form.time)
+  const end = endsAt ? new Date(`${endsAt}:00+07:00`).getTime() : NaN
+  const durationMs = end - start
+  const timeError = !Number.isFinite(end)
+    ? 'Waktu selesai wajib diisi.'
+    : end <= start
+      ? 'Waktu selesai harus setelah waktu mulai.'
+      : end > start + 12 * 3600 * 1000
+        ? 'Durasi sesi maksimal 12 jam dari waktu mulai.'
+        : null
+  const durationHours = durationMs > 0 ? Math.round((durationMs / 3600000) * 10) / 10 : 0
+  const hm = (v) => (v || '').slice(11, 16)
 
   const getGps = () => {
     if (!navigator.geolocation) return setErr('GPS tidak didukung')
@@ -171,9 +213,7 @@ function CreateForm({ onDone }) {
           const res = await fetch(`https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${lat}&lon=${lng}&accept-language=id`)
           if (res.ok) {
             const data = await res.json()
-            if (data && data.display_name) {
-              setForm((f) => ({ ...f, address: data.display_name }))
-            }
+            if (data && data.display_name) setForm((f) => ({ ...f, address: data.display_name }))
           }
         } catch {}
       },
@@ -192,8 +232,11 @@ function CreateForm({ onDone }) {
     if (!Number.isFinite(total) || total < 1) return setErr('Total porsi minimal 1.')
     if (!Number.isFinite(qr) || qr < 0) return setErr('Kuota QR tidak boleh negatif.')
     if (qr > total) return setErr('Kuota QR tidak boleh melebihi total porsi.')
+    if (timeError) return setErr(timeError)
     setErr(null)
-    const res = await createSession(form)
+    setBusy(true)
+    const res = await createSession({ ...form, endsAt })
+    setBusy(false)
     if (!res.ok) return setErr(res.message)
     onDone()
   }
@@ -209,21 +252,51 @@ function CreateForm({ onDone }) {
         className="w-full min-h-[46px] rounded-xl border border-border bg-card px-3 text-sm mb-2 outline-none focus:border-kunyit" />
       <input value={form.address} onChange={set('address')} placeholder="Alamat lengkap, mis. Jl. Cibadak No. 45"
         className="w-full min-h-[46px] rounded-xl border border-border bg-card px-3 text-sm mb-2 outline-none focus:border-kunyit" />
-      
+
       <div className="flex items-center gap-2 mb-3">
         <button type="button" onClick={getGps} disabled={gettingLoc}
           className="flex-1 min-h-[40px] rounded-xl bg-card border border-border text-xs font-bold text-ink active:scale-95">
           {gettingLoc ? 'Mengambil GPS...' : 'Gunakan Koordinat GPS Saya'}
         </button>
-        <span className="text-[10px] text-stone font-mono">{form.lat.toFixed(4)}, {form.lng.toFixed(4)}</span>
+        <span className="text-[10px] text-stone font-mono">{Number(form.lat).toFixed(4)}, {Number(form.lng).toFixed(4)}</span>
       </div>
       <p className="text-[10px] text-stone/80 -mt-1 mb-3">GPS mengisi koordinat dan otomatis isi alamat via reverse geocode.</p>
+
       <div className="grid grid-cols-2 gap-2 mb-2">
-        <input type="date" value={form.date} onChange={set('date')}
-          className="min-h-[46px] rounded-xl border border-border bg-card px-3 text-sm outline-none focus:border-kunyit" />
-        <input type="time" value={form.time} onChange={set('time')}
-          className="min-h-[46px] rounded-xl border border-border bg-card px-3 text-sm outline-none focus:border-kunyit" />
+        <label className="text-xs text-stone">
+          Tanggal
+          <input type="date" value={form.date} onChange={set('date')}
+            className="mt-1 w-full min-h-[46px] rounded-xl border border-border bg-card px-3 text-sm text-ink outline-none focus:border-kunyit" />
+        </label>
+        <label className="text-xs text-stone">
+          Mulai (WIB)
+          <input type="time" value={form.time} onChange={set('time')}
+            className="mt-1 w-full min-h-[46px] rounded-xl border border-border bg-card px-3 text-sm text-ink outline-none focus:border-kunyit" />
+        </label>
       </div>
+
+      <label className="block text-xs text-stone mb-1">
+        Waktu selesai (WIB)
+        <input
+          type="datetime-local"
+          value={endsAt}
+          onChange={(e) => { setEndsAtTouched(true); setEndsAt(e.target.value) }}
+          aria-describedby="ends-at-help"
+          aria-invalid={Boolean(timeError)}
+          className={`mt-1 w-full min-h-[46px] rounded-xl border bg-card px-3 text-sm text-ink outline-none ${timeError ? 'border-kunyit' : 'border-border focus:border-kunyit'}`}
+        />
+      </label>
+      <p id="ends-at-help" className="text-[11px] text-stone mb-1 leading-relaxed">
+        Setelah waktu ini, semua kupon otomatis hangus, termasuk yang sudah di-scan.
+      </p>
+      {timeError ? (
+        <p className="text-[11px] text-kunyit font-bold mb-2">{timeError}</p>
+      ) : (
+        <p className="text-[11px] text-pandan font-bold mb-2">
+          Sesi berjalan {form.time} sampai {hm(endsAt)} WIB ({durationHours} jam)
+        </p>
+      )}
+
       <div className="grid grid-cols-2 gap-2 mb-2">
         <label className="text-xs text-stone">
           Total porsi
@@ -240,8 +313,9 @@ function CreateForm({ onDone }) {
         Kuota walk-in otomatis: {Math.max(0, Number(form.totalPortions) - Number(form.qrQuota))} porsi
       </p>
       {err && <p className="text-xs text-kunyit mb-2">{err}</p>}
-      <button className="w-full min-h-[48px] rounded-xl bg-kunyit text-white font-bold active:scale-[0.97]">
-        Simpan Jadwal
+      <button disabled={busy || Boolean(timeError)}
+        className="w-full min-h-[48px] rounded-xl bg-kunyit text-white font-bold active:scale-[0.97] disabled:opacity-60">
+        {busy ? 'Menyimpan...' : 'Simpan Jadwal'}
       </button>
     </form>
   )
@@ -253,13 +327,20 @@ function RecapCard({ session }) {
     <motion.div layout initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }}
       className="bg-card border border-border rounded-2xl p-4 mb-3">
       <h4 className="text-sm font-extrabold text-ink">{session.title}</h4>
-      <p className="text-xs text-stone mb-3">{session.date} · {session.time} · {session.address}</p>
+      <p className="text-xs text-stone mb-1">{session.date} · {session.time} · {session.address}</p>
+      <p className="text-[11px] text-stone mb-3">
+        {session.closedReason === 'auto_timeout'
+          ? `Ditutup otomatis pukul ${fmtWIB(session.closedAt || session.endsAt)} WIB`
+          : session.closedAt
+            ? `Ditutup pukul ${fmtWIB(session.closedAt)} WIB`
+            : 'Sesi selesai'}
+      </p>
       <div className="grid grid-cols-2 gap-2 mb-3">
         {[
           ['Total porsi', recap.totalPortions],
           ['QR ditukar', recap.qrRedeemed],
+          ['Kupon hangus', recap.voided],
           ['Walk-in', recap.walkinServed],
-          ['Tidak diambil', recap.unclaimed],
         ].map(([label, val]) => (
           <div key={label} className="bg-alabaster border border-border rounded-xl px-3 py-2">
             <div className="text-[11px] text-stone">{label}</div>
@@ -296,15 +377,67 @@ function RecapCard({ session }) {
   )
 }
 
+function Countdown({ endsAt }) {
+  const [left, setLeft] = useState(() => (endsAt ? Math.max(0, endsAt - nowServer()) : 0))
+  const [announce, setAnnounce] = useState('')
+
+  useEffect(() => {
+    if (!endsAt) return
+    const tick = () => setLeft(Math.max(0, endsAt - nowServer()))
+    tick()
+    const id = setInterval(tick, 1000)
+    const onVis = () => { if (!document.hidden) tick() }
+    document.addEventListener('visibilitychange', onVis)
+    return () => { clearInterval(id); document.removeEventListener('visibilitychange', onVis) }
+  }, [endsAt])
+
+  const mins = Math.floor(left / 60)
+  const hrs = Math.floor(mins / 60)
+  const remMins = mins % 60
+  const secs = Math.floor(left % 60)
+  const low = left > 0 && left <= 900 // < 15 menit
+
+  // Umumkan hanya pada ambang penting, bukan tiap detik.
+  useEffect(() => {
+    if (left <= 0) setAnnounce('Waktu sesi habis')
+    else if (mins === 15) setAnnounce('Sisa waktu sesi 15 menit')
+    else if (mins === 5) setAnnounce('Sisa waktu sesi 5 menit')
+    else if (mins === 1) setAnnounce('Sisa waktu sesi 1 menit')
+  }, [mins, left])
+
+  if (!endsAt) return null
+  const label = hrs > 0 ? `${hrs}j ${remMins}m lagi` : mins > 0 ? `${mins}m ${secs}d lagi` : left > 0 ? `${secs} detik lagi` : 'Waktu habis'
+
+  return (
+    <span className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded text-[11px] font-bold tabular-nums ${low ? 'bg-ochre/15 text-ochre border border-ochre/30 animate-pulse' : 'bg-stone/10 text-stone'}`}>
+      {label}
+      <span aria-live="polite" className="sr-only">{announce}</span>
+    </span>
+  )
+}
+
 function Dashboard({ onScan, initialTab, initialCreate }) {
   const { sessions, organizer } = useStore()
   const [tab, setTab] = useState(initialTab || 'jadwal')
   const [creating, setCreating] = useState(Boolean(initialCreate))
+  const [busyKey, setBusyKey] = useState('')
+  const [err, setErr] = useState(null)
+  const [confirmCloseId, setConfirmCloseId] = useState(null)
+  const [bannerDismissed, setBannerDismissed] = useState(false)
 
-  // Isolasi multi-tenant: dashboard hanya menampilkan jadwal milik akun ini.
   const mine = organizer.id ? sessions.filter((s) => s.organizerId === organizer.id) : []
-  const open = mine.filter((s) => s.status !== 'closed')
-  const closed = mine.filter((s) => s.status === 'closed')
+  const running = mine.filter((s) => !sessionEnded(s))
+  const finished = mine.filter((s) => sessionEnded(s))
+  const autoClosed = mine.find((s) => s.status === 'closed' && s.closedReason === 'auto_timeout' && s.closedAt && nowServer() - s.closedAt < 1800 && !bannerDismissed)
+
+  const run = async (key, fn) => {
+    if (busyKey) return
+    setBusyKey(key)
+    setErr(null)
+    const res = await fn()
+    setBusyKey('')
+    if (res && !res.ok) setErr(res.message || 'Terjadi kesalahan.')
+  }
 
   return (
     <div className="px-5 pb-8">
@@ -317,6 +450,36 @@ function Dashboard({ onScan, initialTab, initialCreate }) {
           Keluar
         </button>
       </div>
+
+      {autoClosed && (
+        <div className="mb-4 bg-ochre/10 border border-ochre/30 rounded-2xl p-4 flex items-start justify-between gap-3">
+          <div>
+            <div className="text-xs font-bold text-ochre">Sesi Ditutup Otomatis</div>
+            <p className="text-xs text-ink/80 mt-0.5 leading-relaxed">
+              Sesi &quot;{autoClosed.title}&quot; berakhir pukul {fmtWIB(autoClosed.closedAt || autoClosed.endsAt)} WIB dan semua kupon aktif ditandai hangus.
+            </p>
+            <button
+              onClick={() => setTab('rekap')}
+              className="mt-2 text-xs font-bold text-ink underline underline-offset-2"
+            >
+              Lihat Rekap Sesi
+            </button>
+          </div>
+          <button
+            onClick={() => setBannerDismissed(true)}
+            aria-label="Tutup pemberitahuan"
+            className="text-stone hover:text-ink text-xs font-bold p-1"
+          >
+            <X size={16} />
+          </button>
+        </div>
+      )}
+
+      {err && (
+        <div className="mb-3 bg-kunyit/10 border border-kunyit/25 text-kunyit rounded-xl p-3 text-xs font-bold">
+          {err}
+        </div>
+      )}
 
       <div className="flex gap-1 bg-alabaster border border-border rounded-xl p-1 mb-4">
         {[
@@ -366,19 +529,27 @@ function Dashboard({ onScan, initialTab, initialCreate }) {
             </div>
           )}
 
-          {open.map((s) => {
+          {running.length > 0 && <h3 className="text-xs font-bold text-stone uppercase tracking-wider mb-2">Berjalan</h3>}
+          {running.map((s) => {
             const { remaining, pctTotal } = sessionStats(s)
+            const isBusy = busyKey === s.id
+            const isClosing = confirmCloseId === s.id
+            const activeTicketsEst = Math.max(0, s.qrClaimed - s.qrRedeemed)
+
             return (
               <div key={s.id} className="bg-card border border-border rounded-2xl p-4 mb-3">
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0">
                     <h4 className="text-sm font-extrabold text-ink leading-snug">{s.title}</h4>
-                    <p className="text-xs text-stone">{s.date} · {s.time}</p>
+                    <p className="text-xs text-stone">{s.date} · {s.time} - {fmtWIB(s.endsAt)} WIB</p>
                     <p className="text-xs text-stone">{s.venue}</p>
                   </div>
-                  <span className={`text-[10px] font-bold uppercase tracking-wider px-2 py-1 rounded border ${STATUS_STYLE[s.status]}`}>
-                    {STATUS_TEXT[s.status]}
-                  </span>
+                  <div className="flex flex-col items-end gap-1 shrink-0">
+                    <span className={`text-[10px] font-bold uppercase tracking-wider px-2 py-1 rounded border ${STATUS_STYLE[s.status]}`}>
+                      {STATUS_TEXT[s.status]}
+                    </span>
+                    <Countdown endsAt={s.endsAt} />
+                  </div>
                 </div>
 
                 <div className="flex items-end gap-2 mt-3 mb-3">
@@ -388,35 +559,39 @@ function Dashboard({ onScan, initialTab, initialCreate }) {
                   <span className="text-xs text-stone mb-0.5">dari {s.totalPortions} porsi</span>
                 </div>
 
-                <div className="flex gap-2">
+                {/* Aksi utama */}
+                <div className="flex flex-wrap gap-2 mb-2">
                   {(s.status === 'live' || s.status === 'confirmed_h1') && (
                     <>
-                      <div className="flex-1 flex gap-1">
+                      <div className="flex-1 flex gap-1 min-w-[140px]">
                         <button
-                          onClick={async () => await claimWalkIn(s.id)}
-                          disabled={remaining <= 0}
-                          className="flex-1 min-h-[46px] rounded-xl bg-pandan text-white text-xs font-bold active:scale-95 disabled:bg-stone/30"
+                          onClick={() => run(s.id, () => claimWalkIn(s.id))}
+                          disabled={isBusy || remaining <= 0}
+                          className="flex-1 min-h-[44px] rounded-xl bg-pandan text-white text-xs font-bold active:scale-95 disabled:bg-stone/30"
                         >
                           +1 Walk-in
                         </button>
                         <button
-                          onClick={async () => await undoWalkIn(s.id)}
+                          onClick={() => run(s.id, () => undoWalkIn(s.id))}
+                          disabled={isBusy}
                           title="Batal 1 Walk-in"
-                          className="min-h-[46px] px-2 rounded-xl border border-stone/30 text-stone text-xs font-bold active:scale-95"
+                          className="min-h-[44px] px-2.5 rounded-xl border border-stone/30 text-stone text-xs font-bold active:scale-95 disabled:opacity-50"
                         >
                           -1
                         </button>
                       </div>
                       <button
                         onClick={onScan}
-                        className="flex-1 min-h-[46px] rounded-xl border border-pandan text-pandan text-xs font-bold active:scale-95"
+                        disabled={isBusy}
+                        className="flex-1 min-h-[44px] rounded-xl border border-pandan text-pandan text-xs font-bold active:scale-95 disabled:opacity-50"
                       >
                         Scan QR
                       </button>
                       <button
-                        onClick={async () => await releaseNoShow(s.id)}
+                        onClick={() => run(s.id, () => releaseNoShow(s.id))}
+                        disabled={isBusy}
                         title="Rilis kupon tidak diambil ke kuota walk-in"
-                        className="min-h-[46px] px-2 rounded-xl border border-ochre/40 text-ochre text-[10px] font-bold active:scale-95"
+                        className="min-h-[44px] px-3 rounded-xl border border-ochre/40 text-ochre text-[11px] font-bold active:scale-95 disabled:opacity-50"
                       >
                         Rilis
                       </button>
@@ -424,16 +599,89 @@ function Dashboard({ onScan, initialTab, initialCreate }) {
                   )}
                   {NEXT_STATUS[s.status] && (
                     <button
-                      onClick={async () => await setSessionStatus(s.id, NEXT_STATUS[s.status])}
-                      className="min-h-[46px] px-3 rounded-xl bg-ink text-white text-xs font-bold active:scale-95"
+                      onClick={() => run(s.id, () => setSessionStatus(s.id, NEXT_STATUS[s.status]))}
+                      disabled={isBusy}
+                      className="min-h-[44px] px-4 rounded-xl bg-ink text-white text-xs font-bold active:scale-95 disabled:opacity-50"
                     >
                       {NEXT_LABEL[s.status]}
                     </button>
                   )}
                 </div>
+
+                {/* Ekstensi waktu & tutup sesi manual */}
+                <div className="pt-2 border-t border-border/60 flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-1">
+                    <span className="text-[10px] text-stone font-bold mr-1">Perpanjang:</span>
+                    {[15, 30, 60].map((m) => (
+                      <button
+                        key={m}
+                        onClick={() => run(s.id, () => extendSession(s.id, m))}
+                        disabled={isBusy}
+                        className="min-h-[36px] px-2.5 rounded-lg border border-border bg-alabaster text-[11px] font-bold text-ink active:scale-95 disabled:opacity-50"
+                      >
+                        +{m}m
+                      </button>
+                    ))}
+                  </div>
+                  <button
+                    onClick={() => setConfirmCloseId(s.id)}
+                    disabled={isBusy}
+                    className="min-h-[36px] px-3 rounded-lg border border-kunyit/40 text-kunyit text-[11px] font-bold active:scale-95"
+                  >
+                    Tutup Sekarang
+                  </button>
+                </div>
+
+                {/* Konfirmasi tutup dua langkah */}
+                {isClosing && (
+                  <div className="mt-3 bg-kunyit/10 border border-kunyit/30 rounded-xl p-3">
+                    <p className="text-xs text-ink font-bold mb-1">Konfirmasi Penutupan Sesi</p>
+                    <p className="text-xs text-stone mb-3 leading-relaxed">
+                      {activeTicketsEst} kupon aktif dan {s.qrRedeemed} kupon yang sudah di-scan akan ditandai hangus. Tindakan ini tidak bisa dibatalkan.
+                    </p>
+                    <div className="flex gap-2">
+                      <button
+                        onClick={() => setConfirmCloseId(null)}
+                        className="flex-1 min-h-[44px] rounded-xl border border-border bg-card text-xs font-bold text-ink active:scale-95"
+                      >
+                        Batal
+                      </button>
+                      <button
+                        onClick={() => run(s.id, async () => {
+                          const res = await closeSessionNow(s.id)
+                          if (res.ok) setConfirmCloseId(null)
+                          return res
+                        })}
+                        disabled={isBusy}
+                        className="flex-1 min-h-[44px] rounded-xl bg-kunyit text-white text-xs font-bold active:scale-95 disabled:opacity-50"
+                      >
+                        {isBusy ? 'Menutup...' : 'Ya, Tutup Sekarang'}
+                      </button>
+                    </div>
+                  </div>
+                )}
               </div>
             )
           })}
+
+          {finished.length > 0 && (
+            <>
+              <h3 className="text-xs font-bold text-stone uppercase tracking-wider mt-5 mb-2">Selesai ({finished.length})</h3>
+              {finished.map((s) => (
+                <div key={s.id} className="bg-alabaster border border-border rounded-2xl p-4 mb-3 opacity-80">
+                  <div className="flex items-start justify-between">
+                    <div>
+                      <h4 className="text-sm font-extrabold text-ink">{s.title}</h4>
+                      <p className="text-xs text-stone">{s.date} · Selesai pukul {fmtWIB(s.closedAt || s.endsAt)} WIB</p>
+                    </div>
+                    <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded bg-stone/10 text-stone">
+                      Selesai
+                    </span>
+                  </div>
+                </div>
+              ))}
+            </>
+          )}
         </>
       )}
 
@@ -441,7 +689,7 @@ function Dashboard({ onScan, initialTab, initialCreate }) {
         <div className="text-center py-10">
           <ScanLine size={36} className="mx-auto mb-3 text-kunyit" />
           <p className="text-sm text-ink/70 mb-5 max-w-[260px] mx-auto leading-relaxed">
-            Buka kamera untuk memverifikasi kupon warga. Setiap kupon hanya bisa ditukar sekali.
+            Buka kamera untuk memverifikasi kupon warga. Setiap kupon hanya bisa ditukar sekali sebelum sesi berakhir.
           </p>
           <button
             onClick={onScan}
@@ -454,20 +702,19 @@ function Dashboard({ onScan, initialTab, initialCreate }) {
 
       {tab === 'rekap' && (
         <>
-          {closed.length === 0 ? (
+          {finished.length === 0 ? (
             <div className="text-center py-8">
               <EmptyPlateIllustration className="w-40 mx-auto mb-2" />
               <p className="text-sm text-stone">Belum ada sesi yang ditutup.</p>
             </div>
           ) : (
-            closed.map((s) => <RecapCard key={s.id} session={s} />)
+            finished.map((s) => <RecapCard key={s.id} session={s} />)
           )}
         </>
       )}
     </div>
   )
 }
-
 export default function OrganizerModal({ open, onClose, onScan, initialTab, initialCreate }) {
   const { organizer } = useStore()
   return (

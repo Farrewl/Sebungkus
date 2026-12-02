@@ -16,8 +16,8 @@ const cardVariants = {
 const fmt = (n) => n.toLocaleString('id-ID')
 
 export default function Feed({ onTicket, onOpen, loc }) {
-  const { sessions } = useStore()
-  const list = sessions.filter((s) => s.status !== 'closed')
+  const { sessions, sessionEnded } = useStore()
+  const list = sessions.filter((s) => !sessionEnded(s))
   
   if (loc) {
     list.sort((a, b) => dist(loc.lat, loc.lng, a.lat, a.lng) - dist(loc.lat, loc.lng, b.lat, b.lng))

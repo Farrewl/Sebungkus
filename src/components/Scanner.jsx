@@ -11,6 +11,7 @@ export default function Scanner({ onClose }) {
   const [manual, setManual] = useState('')
   const [result, setResult] = useState(null)
   const [errorMsg, setErrorMsg] = useState(null)
+const [sessionEnded, setSessionEnded] = useState(false)
 
   const doVerify = async (code) => {
     if (scanning.current) return
@@ -21,7 +22,12 @@ export default function Scanner({ onClose }) {
     setResult(res)
     if (!res.ok) {
       scanning.current = false
-      setErrorMsg(res.message || 'Kupon tidak valid')
+      if (res.code === 'SESSION_ENDED') {
+        setSessionEnded(true)
+        try { if (navigator.vibrate) navigator.vibrate([200, 100, 200]) } catch {}
+      } else {
+        setErrorMsg(res.message || 'Kupon tidak valid')
+      }
       return
     }
     setTimeout(() => onClose(), 1700)
@@ -95,7 +101,23 @@ export default function Scanner({ onClose }) {
 
         {/* Viewport */}
         <div className="flex-1 flex flex-col items-center justify-center p-6 bg-alabaster/60">
-          {!camError ? (
+          {sessionEnded ? (
+            <div className="flex-1 flex flex-col items-center justify-center p-10 bg-ink/85 backdrop-blur-sm w-full">
+              <div className="mb-4 w-16 h-16 rounded-full bg-kunyit/10 flex items-center justify-center text-kunyit">
+                <svg className="w-8 h-8 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"/></svg>
+              </div>
+              <p className="text-base font-extrabold text-ink mb-1">Sesi Sudah Selesai</p>
+              <p className="text-sm text-ink/70 mb-8 max-w-[240px] mx-auto text-center leading-relaxed">
+                Acara pembagian porsi telah berakhir. Kupon warga tidak lagi berlaku untuk sesi ini.
+              </p>
+              <button
+                onClick={() => { setSessionEnded(false); setErrorMsg(null) }}
+                className="min-h-[46px] px-6 rounded-xl bg-kunyit text-white font-bold active:scale-95"
+              >
+                Kembali
+              </button>
+            </div>
+          ) : (!camError ? (
             <div className="relative aspect-square w-full max-w-[300px] mx-auto overflow-hidden rounded-2xl bg-stone-900 border border-border shadow-lg">
               <div id="sb-reader" className="sb-qr-reader w-full h-full" />
               
@@ -113,7 +135,7 @@ export default function Scanner({ onClose }) {
               <p className="text-xs text-ink font-bold mb-1">Kamera Tidak Aktif</p>
               <p className="text-xs text-stone">{camError}</p>
             </div>
-          )}
+          ))}
 
           {/* Manual input fallback */}
           <div className="w-full mt-6">
