@@ -125,6 +125,31 @@ async function syncTickets() {
   }
 }
 
+// Sinkronkan sesi kedaluwarsa ke database. Gagal jaringan/auth tidak boleh melempar.
+// Penyaringan tampilan tetap di turunan openSessions (SSOT), jadi sesi lewat ends_at
+// langsung hilang dari kartu/peta/tanpa menunggu cron; state.sessions utuh untuk organizer.
+// Guard modul-level: useStore dipakai banyak komponen, sweep cukup sekali per 60 detik.
+let sweepInFlight = false
+let lastSweepAt = 0
+async function sweepExpiredSessions() {
+  const now = Date.now()
+  if (sweepInFlight || now - lastSweepAt < 60000) return
+  sweepInFlight = true
+  lastSweepAt = now
+  try {
+    if (Array.isArray(state.sessions)) {
+      const nowMs = now + clockOffset * 1000
+      if (state.sessions.some((s) => !isSessionOpen(s, nowMs))) emit()
+    }
+    const { error } = await supabase.rpc('sweep_expired_sessions')
+    if (error) console.warn('sweep_expired_sessions:', error.message)
+  } catch (e) {
+    console.warn('sweep_expired_sessions gagal:', e?.message || e)
+  } finally {
+    sweepInFlight = false
+  }
+}
+
 export function deriveSpots(sessions) {
   const seen = new Map()
   for (const s of sessions) {
@@ -141,7 +166,6 @@ export function useStore() {
     const unsub = subscribe(() => force((x) => x + 1))
     const ticker = setInterval(() => emit(), 30000)
     sweepExpiredSessions().then(() => refresh())
-    let lastSweep = Date.now()
     supabase.auth.getSession().then(({ data }) => {
       if (data.session) syncOrganizer(data.session)
     })
@@ -168,11 +192,8 @@ export function useStore() {
       if (document.visibilityState === 'visible') {
         emit()
         refresh()
-        if (Date.now() - lastSweep > 60000) {
-          lastSweep = Date.now()
-          sweepExpiredSessions().then(() => refresh())
-        }
-      } 
+        sweepExpiredSessions().then(() => refresh())
+      }
     }
     document.addEventListener('visibilitychange', onVisDb)
     return () => {
